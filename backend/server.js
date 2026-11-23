@@ -5,6 +5,8 @@ import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 
 import { pool } from './src/config/db.js';
+import { getJwtSecret } from './src/config/security.js';
+import healthRouter from './src/routes/health.js';
 import { listAccounts, loginStep1, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
 import { createDoctorReview, doctorReviews, doctors, schedules, specialties } from './src/controllers/catalogController.js';
 import { createAppointment, listAppointments, updateAppointment } from './src/controllers/appointmentController.js';
@@ -69,14 +71,8 @@ const authLimiter = rateLimit({
 // ==========================================
 
 // Public Routes
-app.get('/api/health', async (req, res, next) => {
-  try {
-    await pool.query('SELECT 1');
-    res.json({ status: 'ok' });
-  } catch (error) {
-    next(error);
-  }
-});
+// Health probes: /api/health (readiness incl. DB), /api/health/live (liveness only)
+app.use('/api/health', healthRouter);
 
 app.post('/api/auth/login-step1', authLimiter, validateBody(loginSchema), loginStep1);
 app.post('/api/auth/login', authLimiter, validateBody(loginSchema), loginStep1);
@@ -129,7 +125,36 @@ app.use((error, req, res, next) => {
   res.status(500).json({ error: 'Internal server error' });
 });
 
+// Fail fast on bad configuration instead of failing on the first login request.
+getJwtSecret();
+
 // Start Server
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Secure application server listening on http://localhost:${PORT}`);
 });
+
+// ==========================================
+// 5. GRACEFUL SHUTDOWN (docker stop / compose down send SIGTERM)
+// ==========================================
+let shuttingDown = false;
+const shutdown = (signal) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received, shutting down gracefully...`);
+
+  // Hard stop if connections do not drain in time (Docker would SIGKILL at 10s).
+  setTimeout(() => process.exit(1), 8000).unref();
+
+  server.close(async () => {
+    try {
+      await pool.end();
+    } catch (error) {
+      console.error('Error while closing the database pool:', error.message);
+    }
+    process.exit(0);
+  });
+  server.closeIdleConnections?.();
+};
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

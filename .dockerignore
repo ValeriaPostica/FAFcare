@@ -1,8 +1,15 @@
+# Root context is used by backend/Dockerfile only (frontend builds from ./frontend
+# and has its own .dockerignore), so everything the backend image does not need is excluded.
 **/node_modules
 **/dist
 **/.env
 **/.env.*
-!.env.example
+!**/.env.example
+**/.vite
 .git
 .gitignore
+.github
 README.md
+postman
+frontend
+docker-compose*.yml

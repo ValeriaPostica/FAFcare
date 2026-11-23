@@ -1,35 +1,53 @@
+# Start order enforced by healthchecks:
+#   db (healthy, schema loaded) -> backend (healthy, seeded, DB reachable) -> frontend
+# All configuration comes from the root .env file (see .env.example).
+
+x-restart: &restart
+  restart: unless-stopped
+
 services:
   db:
+    <<: *restart
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: fafcare
-      POSTGRES_USER: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-fafcare}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/src/config/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d fafcare"]
+      # "-h 127.0.0.1" forces a TCP check. During first-time init Postgres runs a temporary
+      # server that listens on the unix socket only, so a socket-based pg_isready would report
+      # "ready" BEFORE schema.sql has been applied and the backend would start too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-fafcare}"]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 15s
     ports:
-      - "5432:5432"
+      # Bound to localhost only: the database must not be reachable from the network.
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
 
   backend:
+    <<: *restart
     build:
       context: .
       dockerfile: backend/Dockerfile
+    init: true
     environment:
+      NODE_ENV: production
       PORT: 5000
       PGHOST: db
       PGPORT: 5432
-      PGDATABASE: fafcare
-      PGUSER: postgres
+      PGDATABASE: ${POSTGRES_DB:-fafcare}
+      PGUSER: ${POSTGRES_USER:-postgres}
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
       PGSSLMODE: disable
+      SEED_ON_START: ${SEED_ON_START:-true}
       SEED_PASSWORD: ${SEED_PASSWORD:-Password123!}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in the root .env file}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-2h}
       CLIENT_URL: ${CLIENT_URL:-http://localhost:5174}
       MFA_RETURN_OTP: ${MFA_RETURN_OTP:-false}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -39,26 +57,36 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
     ports:
-      - "5000:5000"
+      - "127.0.0.1:${BACKEND_HOST_PORT:-5000}:5000"
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:5000/api/health"]
-      interval: 5s
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5000/api/health || exit 1"]
+      interval: 10s
       timeout: 3s
-      retries: 20
+      retries: 5
+      # Startup includes the seed step (bcrypt-hashing every demo account), which can take
+      # a minute on slow machines. Failures during this window do not count as unhealthy.
+      start_period: 120s
     depends_on:
       db:
         condition: service_healthy
 
   frontend:
+    <<: *restart
     build:
       context: ./frontend
       args:
         VITE_API_URL: /api
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/nginx-health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "5174:80"
+      - "${FRONTEND_HOST_PORT:-5174}:80"
 
 volumes:
   postgres_data:

@@ -24,7 +24,7 @@ The application uses this internal flow:
 browser -> frontend/Nginx -> backend/Express -> PostgreSQL
 ```
 
-The frontend is available at port `5174`. The backend is not exposed directly to the host; Nginx forwards `/api` requests to it inside Docker. PostgreSQL is exposed on port `5432` for optional database tools.
+The frontend is available at port `5174`. Nginx forwards `/api` requests to the backend inside Docker. The backend (`5000`) and PostgreSQL (`5432`) are published on `127.0.0.1` only, for Postman and database tools; they are not reachable from other machines.
 
 #### Daily Docker workflow
 
@@ -76,16 +76,32 @@ PostgreSQL port: 5432
 Frontend URL: http://localhost:5174
 ```
 
-Seeded demo accounts use unique deterministic demo passwords. The Compose defaults are suitable for local development only. Do not use them in production. To override them, create a root `.env` file next to `docker-compose.yml`:
+Seeded demo accounts use unique deterministic demo passwords. The Compose defaults are suitable for local development only. Do not use them in production. All Docker configuration lives in a single root `.env` file. Create it from the template:
 
-```env
-POSTGRES_PASSWORD=your-local-password
-SEED_PASSWORD=your-demo-password
-JWT_SECRET=replace-with-a-long-random-secret
-CLIENT_URL=http://localhost:5174
+```powershell
+copy .env.example .env
 ```
 
-`JWT_SECRET` is mandatory for Docker startup and must be long, random, and private. Do not commit `.env` to Git.
+Then set at least `JWT_SECRET` (mandatory, long, random, private). Every variable is documented in `.env.example`. Do not commit `.env` to Git.
+
+#### Startup order and health checks
+
+Containers start in this order, each step gated by a healthcheck:
+
+```text
+db (healthy: accepts TCP connections, schema loaded)
+  -> backend (waits for DB + schema, seeds, then serves; healthy when GET /api/health = 200)
+    -> frontend (nginx; healthy when GET /nginx-health = 200)
+```
+
+The first start can take 30-60 seconds because the seed step hashes every demo password. Check status with `docker compose ps`. To skip seeding on later restarts set `SEED_ON_START=false` in `.env`.
+
+Backend probes:
+
+| Endpoint | Checks | Healthy | Unhealthy |
+| --- | --- | --- | --- |
+| `GET /api/health` (alias `/api/health/ready`) | process + database (`SELECT 1`, 3 s timeout) | `200` | `503` |
+| `GET /api/health/live` | process only | `200` | - |
 
 #### Docker troubleshooting
 
@@ -190,16 +206,11 @@ PORT=5000
 SEED_PASSWORD=Password123!
 JWT_SECRET=replace-with-a-long-random-secret
 JWT_EXPIRES_IN=2h
-CLIENT_URL=http://localhost:5174
+CLIENT_URL=http://localhost:5173
 MFA_RETURN_OTP=false
-SMTP_HOST=
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=
-SMTP_PASSWORD=
-SMTP_FROM=
-PGSSLMODE=disable
 ```
+
+The full, commented list of variables is in `backend/.env.example` (local development) and `.env.example` in the project root (Docker Compose). The frontend template is `frontend/.env.example`.
 
 If your password contains URL characters such as `@`, `:`, `/`, or `#`, URL-encode them in `DATABASE_URL`. For example, `pa@ss` becomes `pa%40ss`. Do not commit `.env` to Git.
 
@@ -256,11 +267,13 @@ Quickly verify it in a browser:
 http://localhost:5000/api/health
 ```
 
-The expected response is:
+The expected response is HTTP `200` with:
 
 ```json
-{"status":"ok"}
+{"status":"ok","checks":{"database":{"status":"up","latencyMs":3.2}},"uptimeSeconds":12,"timestamp":"2026-11-23T10:00:00.000Z"}
 ```
+
+If the database is unreachable the endpoint returns HTTP `503` with `"status":"unavailable"`.
 
 Keep this terminal open.
 
