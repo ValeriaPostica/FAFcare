@@ -234,7 +234,7 @@ export default function App() {
 
   const [authView, setAuthView] = useState('login');
   const [authStep, setAuthStep] = useState('credentials');
-  const [mfaToken, setMfaToken] = useState('');
+  const [challengeId, setChallengeId] = useState('');
   const [pendingAuthUser, setPendingAuthUser] = useState(null);
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -298,7 +298,7 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [notification, setNotification] = useState(null);
   const [formData, setFormData] = useState({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
-  const [otpCode, setOtpCode] = useState('');
+  const [otp, setOtp] = useState('');
 
   const availableTimeSlots = scheduleSlots.filter((slot) => String(slot.date).slice(0, 10) === selectedDate);
 
@@ -481,19 +481,19 @@ export default function App() {
           return;
         }
         const authResponse = await api('/auth/register', { method: 'POST', body: JSON.stringify(formData) });
-        setMfaToken(authResponse.mfaToken);
+        setChallengeId(authResponse.challengeId);
         setPendingAuthUser(authResponse.user);
         setAuthStep('mfa');
-        setOtpCode('');
-        setNotification(authResponse.otpCode ? `Development OTP: ${authResponse.otpCode}` : 'Enter the 6-digit verification code to finish signing in.');
+        setOtp('');
+        setNotification(authResponse.otp ? `Development OTP: ${authResponse.otp}` : 'Enter the 6-digit verification code to finish signing in.');
         setFormData({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
       } else {
         const authResponse = await api('/auth/login-step1', { method: 'POST', body: JSON.stringify({ email: formData.email, password: formData.password }) });
-        setMfaToken(authResponse.mfaToken);
+        setChallengeId(authResponse.challengeId);
         setPendingAuthUser(authResponse.user);
         setAuthStep('mfa');
-        setOtpCode('');
-        setNotification(authResponse.otpCode ? `Development OTP: ${authResponse.otpCode}` : 'Enter the 6-digit verification code to finish signing in.');
+        setOtp('');
+        setNotification(authResponse.otp ? `Development OTP: ${authResponse.otp}` : 'Enter the 6-digit verification code to finish signing in.');
       }
     } catch (error) { setNotification(error.message); }
   };
@@ -501,7 +501,7 @@ export default function App() {
   const handleVerifyMfa = async (e) => {
     e.preventDefault();
     try {
-      const authResponse = await api('/auth/verify-mfa', { method: 'POST', body: JSON.stringify({ mfaToken, otpCode }) });
+      const authResponse = await api('/auth/verify-mfa', { method: 'POST', body: JSON.stringify({ challengeId, otp }) });
       localStorage.setItem('accessToken', authResponse.token);
       const authenticatedUser = { ...authResponse.user, avatarColor: 'bg-emerald-600' };
       localStorage.setItem('currentUser', JSON.stringify(authenticatedUser));
@@ -513,19 +513,19 @@ export default function App() {
         setActiveTab('overview');
       }
       setAuthStep('credentials');
-      setMfaToken('');
+      setChallengeId('');
       setPendingAuthUser(null);
-      setOtpCode('');
+      setOtp('');
       setNotification(null);
     } catch (error) { setNotification(error.message); }
   };
 
   const handleResendMfa = async () => {
     try {
-      const response = await api('/auth/resend-mfa', { method: 'POST', body: JSON.stringify({ mfaToken }) });
-      setMfaToken(response.mfaToken);
-      setOtpCode('');
-      setNotification(response.otpCode ? `Development OTP: ${response.otpCode}` : 'A new verification code was generated.');
+      const response = await api('/auth/resend-mfa', { method: 'POST', body: JSON.stringify({ challengeId }) });
+      setChallengeId(response.challengeId);
+      setOtp('');
+      setNotification(response.otp ? `Development OTP: ${response.otp}` : 'A new verification code was generated.');
     } catch (error) { setNotification(error.message); }
   };
 
@@ -797,7 +797,7 @@ const handleConfirmBooking = async () => {
                   <div className="pointer-events-none absolute -right-14 -top-16 text-white/[0.06]"><ShieldCheck className="h-56 w-56" /></div>
                   <div className="pointer-events-none absolute -bottom-20 -left-14 h-44 w-44 rounded-full bg-emerald-400/20 blur-3xl" />
                   {(authView !== 'login' || authStep === 'mfa') && (
-                    <button type="button" onClick={() => { setAuthView('login'); setAuthStep('credentials'); setMfaToken(''); setPendingAuthUser(null); setOtpCode(''); setNotification(null); }} className="absolute left-4 top-5 rounded-lg p-2 text-white/70 transition-all duration-200 ease-in-out hover:bg-white/10 hover:text-white">
+                    <button type="button" onClick={() => { setAuthView('login'); setAuthStep('credentials'); setChallengeId(''); setPendingAuthUser(null); setOtp(''); setNotification(null); }} className="absolute left-4 top-5 rounded-lg p-2 text-white/70 transition-all duration-200 ease-in-out hover:bg-white/10 hover:text-white">
                       <ArrowLeft className="h-5 w-5" />
                     </button>
                   )}
@@ -836,7 +836,7 @@ const handleConfirmBooking = async () => {
                       </div>
                       <div>
                         <label className={labelClass}>6-digit code</label>
-                        <input type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" required autoFocus value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" className={`${inputClass} tnum py-3.5 text-center text-xl font-semibold tracking-[0.5em]`} />
+                        <input type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" required autoFocus value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" className={`${inputClass} tnum py-3.5 text-center text-xl font-semibold tracking-[0.5em]`} />
                       </div>
                       <button type="submit" className={primaryButtonClass}>Verify and continue</button>
                       <button type="button" onClick={handleResendMfa} className="w-full py-1 text-sm font-medium text-emerald-700 transition-all duration-200 ease-in-out hover:text-emerald-800 hover:underline">I didn't get the code</button>
