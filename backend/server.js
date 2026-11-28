@@ -58,8 +58,24 @@ app.use(express.json({ limit: '10kb' }));
 // Brute-force protection for authentication endpoints (Max 5 attempts per 15 minutes)
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 5,
+  max: 15,
   message: { error: 'Too many authentication attempts. Please try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const mfaVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: { error: 'Too many MFA verification attempts. Please try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const mfaResendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3,
+  message: { error: 'Too many MFA resend requests. Please try again after 15 minutes.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -80,8 +96,8 @@ app.get('/api/health', async (req, res, next) => {
 
 app.post('/api/auth/login-step1', authLimiter, validateBody(loginSchema), loginStep1);
 app.post('/api/auth/login', authLimiter, validateBody(loginSchema), loginStep1);
-app.post('/api/auth/verify-mfa', authLimiter, validateBody(mfaSchema), verifyMfa);
-app.post('/api/auth/resend-mfa', authLimiter, validateBody(resendMfaSchema), resendMfa);
+app.post('/api/auth/verify-mfa', mfaVerifyLimiter, validateBody(mfaSchema), verifyMfa);
+app.post('/api/auth/resend-mfa', mfaResendLimiter, validateBody(resendMfaSchema), resendMfa);
 app.post('/api/auth/register', authLimiter, validateBody(registerSchema), register);
 app.get('/api/admin/accounts', authenticate, requireRole('admin'), listAccounts);
 

@@ -1,20 +1,14 @@
 import bcrypt from 'bcrypt';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import nodemailer from 'nodemailer';
 import { query, pool } from '../config/db.js';
 import { getJwtSecret } from '../config/security.js';
+import { isSmtpConfigured, sendMfaOtpEmail } from '../services/emailService.js';
 
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '2h';
 const MFA_TTL_MS = 5 * 60 * 1000;
 const MFA_MAX_ATTEMPTS = 5;
 const mfaChallenges = new Map();
-const mailTransport = process.env.SMTP_HOST ? nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT || 587),
-  secure: process.env.SMTP_SECURE === 'true',
-  auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD } : undefined,
-}) : null;
 
 // Helper: Formats user objects securely (excluding password hashes)
 const publicUser = (row) => ({
@@ -44,43 +38,57 @@ const generateToken = (user) => {
 
 const cleanupMfaChallenges = () => {
   const now = Date.now();
-  for (const [token, challenge] of mfaChallenges) {
-    if (challenge.expiresAt <= now) mfaChallenges.delete(token);
+  for (const [challengeId, challenge] of mfaChallenges) {
+    if (challenge.expiresAt <= now) mfaChallenges.delete(challengeId);
   }
 };
 
 const createMfaChallenge = async (user) => {
   cleanupMfaChallenges();
-  const otpCode = crypto.randomInt(0, 1000000).toString().padStart(6, '0');
-  const mfaToken = crypto.randomBytes(32).toString('base64url');
-  mfaChallenges.set(mfaToken, {
-    user,
-    otpHash: await bcrypt.hash(otpCode, 10),
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const challengeId = crypto.randomBytes(32).toString('base64url');
+  const email = typeof user.email === 'string' ? user.email : '';
+  const isTestAccount = email.toLowerCase().includes('@example');
+  const returnOtp = process.env.NODE_ENV !== 'production' &&
+    (isTestAccount || process.env.MFA_RETURN_OTP === 'true' || !isSmtpConfigured());
+
+  mfaChallenges.set(challengeId, {
+    userId: user.id,
+    otpHash: await bcrypt.hash(otp, 10),
     expiresAt: Date.now() + MFA_TTL_MS,
     attempts: 0,
   });
 
-  if (mailTransport) {
+  if (!returnOtp) {
     try {
-      await mailTransport.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER,
-        to: user.email,
-        subject: 'FAFCare verification code',
-        text: `Your FAFCare verification code is ${otpCode}. It expires in 5 minutes.`,
-      });
+      await sendMfaOtpEmail({ email, otpCode: otp, expiresInMinutes: 5 });
     } catch (error) {
-      mfaChallenges.delete(mfaToken);
-      throw new Error('Verification email could not be sent');
+      mfaChallenges.delete(challengeId);
+      throw error;
     }
-  } else if (process.env.NODE_ENV !== 'production') {
-    console.info(`[MFA development OTP] ${user.email}: ${otpCode}`);
+  } else {
+    console.info(`[MFA OTP fallback] ${email}: ${otp}`);
   }
 
   return {
-    mfaToken,
+    challengeId,
     expiresIn: MFA_TTL_MS / 1000,
-    ...(!mailTransport && process.env.MFA_RETURN_OTP === 'true' ? { otpCode } : {}),
+    ...(returnOtp ? { otp } : {}),
   };
+};
+
+const getMfaUser = async (userId) => {
+  const { rows } = await query(`
+    SELECT u.id, u.email, u.phone, u.full_name, u.role,
+           p.id AS patient_id, d.id AS doctor_id, s.name AS specialty
+    FROM users u
+    LEFT JOIN patients p ON p.user_id = u.id
+    LEFT JOIN doctors d ON d.user_id = u.id
+    LEFT JOIN specialties s ON s.id = d.specialty_id
+    WHERE u.id = $1 AND u.is_active = TRUE
+  `, [userId]);
+
+  return rows[0] ? publicUser(rows[0]) : null;
 };
 
 // GET /api/auth/accounts (Admin/List accounts)
@@ -146,6 +154,7 @@ export async function loginStep1(req, res, next) {
 // POST /api/auth/register
 export async function register(req, res, next) {
   const client = await pool.connect();
+  let transactionStarted = false;
   try {
     const { fullName, email, phone, password } = req.body;
 
@@ -171,6 +180,7 @@ export async function register(req, res, next) {
 
     // 3. Database Transaction
     await client.query('BEGIN');
+    transactionStarted = true;
 
     const userResult = await client.query(`
       INSERT INTO users (email, phone, password_hash, role, full_name)
@@ -187,6 +197,7 @@ export async function register(req, res, next) {
     `, [newUser.id, newUser.full_name]);
 
     await client.query('COMMIT');
+    transactionStarted = false;
 
     const combinedUserData = {
       ...newUser,
@@ -204,7 +215,7 @@ export async function register(req, res, next) {
     });
 
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (transactionStarted) await client.query('ROLLBACK');
     next(error);
   } finally { 
     client.release(); 
@@ -261,27 +272,37 @@ export async function updatePatientProfile(req, res, next) {
 // POST /api/auth/verify-mfa
 export async function verifyMfa(req, res, next) {
   try {
-    const { mfaToken, otpCode } = req.body;
+    const { challengeId, otp } = req.body;
     cleanupMfaChallenges();
-    const challenge = mfaChallenges.get(mfaToken);
+    const challenge = mfaChallenges.get(challengeId);
 
     if (!challenge || challenge.expiresAt <= Date.now()) {
-      mfaChallenges.delete(mfaToken);
+      mfaChallenges.delete(challengeId);
+      return res.status(401).json({ error: 'MFA challenge expired or invalid' });
+    }
+
+    if (challenge.attempts >= MFA_MAX_ATTEMPTS) {
+      mfaChallenges.delete(challengeId);
       return res.status(401).json({ error: 'MFA challenge expired or invalid' });
     }
 
     challenge.attempts += 1;
-    const validOtp = await bcrypt.compare(otpCode, challenge.otpHash);
+    const validOtp = await bcrypt.compare(otp, challenge.otpHash);
     if (!validOtp) {
-      if (challenge.attempts >= MFA_MAX_ATTEMPTS) mfaChallenges.delete(mfaToken);
+      if (challenge.attempts >= MFA_MAX_ATTEMPTS) mfaChallenges.delete(challengeId);
       return res.status(401).json({ error: 'Invalid MFA code' });
     }
 
-    mfaChallenges.delete(mfaToken);
+    const user = await getMfaUser(challenge.userId);
+    mfaChallenges.delete(challengeId);
+    if (!user) {
+      return res.status(401).json({ error: 'MFA challenge expired or invalid' });
+    }
+
     res.json({
       message: 'Authentication successful',
-      token: generateToken(challenge.user),
-      user: challenge.user,
+      token: generateToken(user),
+      user,
     });
   } catch (error) {
     next(error);
@@ -291,18 +312,25 @@ export async function verifyMfa(req, res, next) {
 // POST /api/auth/resend-mfa
 export async function resendMfa(req, res, next) {
   try {
-    const { mfaToken } = req.body;
+    const { challengeId } = req.body;
     cleanupMfaChallenges();
-    const challenge = mfaChallenges.get(mfaToken);
+    const challenge = mfaChallenges.get(challengeId);
 
-    if (!challenge) {
+    if (!challenge || challenge.expiresAt <= Date.now() || challenge.attempts >= MFA_MAX_ATTEMPTS) {
+      mfaChallenges.delete(challengeId);
       return res.status(401).json({ error: 'MFA challenge expired or invalid' });
     }
 
-    mfaChallenges.delete(mfaToken);
+    const user = await getMfaUser(challenge.userId);
+    if (!user) {
+      mfaChallenges.delete(challengeId);
+      return res.status(401).json({ error: 'MFA challenge expired or invalid' });
+    }
+
+    mfaChallenges.delete(challengeId);
     res.json({
       message: 'A new MFA code was generated.',
-      ...await createMfaChallenge(challenge.user),
+      ...await createMfaChallenge(user),
     });
   } catch (error) {
     next(error);

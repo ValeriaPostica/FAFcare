@@ -10,12 +10,12 @@ export const loginSchema = z.object({
 }).strict();
 
 export const mfaSchema = z.object({
-  mfaToken: z.string().min(40).max(100),
-  otpCode: z.string().regex(/^\d{6}$/, 'OTP must contain exactly 6 digits'),
+  challengeId: z.string().min(40).max(100),
+  otp: z.string().regex(/^\d{6}$/, 'OTP must contain exactly 6 digits'),
 }).strict();
 
 export const resendMfaSchema = z.object({
-  mfaToken: z.string().min(40).max(100),
+  challengeId: z.string().min(40).max(100),
 }).strict();
 
 export const registerSchema = z.object({
