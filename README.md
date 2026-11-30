@@ -24,7 +24,9 @@ The application uses this internal flow:
 browser -> frontend/Nginx -> backend/Express -> PostgreSQL
 ```
 
-The frontend is available at port `5174`. The backend is not exposed directly to the host; Nginx forwards `/api` requests to it inside Docker. PostgreSQL is exposed on port `5432` for optional database tools.
+The frontend is available at port `5174`. Nginx is the only service published to the host; it forwards `/api` requests to the backend inside Docker. The backend and PostgreSQL are not exposed directly to the host.
+
+For Docker, follow this section and skip steps 2–7: Compose initializes the schema and demo data automatically. Steps 2–7 describe running the backend and frontend natively against a PostgreSQL server on your machine.
 
 #### Daily Docker workflow
 
@@ -72,7 +74,7 @@ Default Docker database credentials are:
 Database: fafcare
 User: postgres
 Password: postgres
-PostgreSQL port: 5432
+PostgreSQL port: 5432 (internal to Docker; not published to the host)
 Frontend URL: http://localhost:5174
 ```
 
@@ -83,9 +85,18 @@ POSTGRES_PASSWORD=your-local-password
 SEED_PASSWORD=your-demo-password
 JWT_SECRET=replace-with-a-long-random-secret
 CLIENT_URL=http://localhost:5174
+ALLOW_TEST_OTP_RESPONSE=false
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=
 ```
 
 `JWT_SECRET` is mandatory for Docker startup and must be long, random, and private. Do not commit `.env` to Git.
+
+Configure SMTP in this root `.env` for MFA email delivery. The test OTP response option is for local native development only and is not enabled in the production Docker image.
 
 #### Docker troubleshooting
 
@@ -106,7 +117,7 @@ docker compose down -v
 docker compose up --build -d
 ```
 
-During PostgreSQL installation, remember the password you choose for the `postgres` user and keep the default port:
+For native development only, install PostgreSQL and remember the password you choose for the `postgres` user. Keep the default port:
 
 ```text
 5432
@@ -114,15 +125,7 @@ During PostgreSQL installation, remember the password you choose for the `postgr
 
 You do not need `psql` in your PATH if you use pgAdmin.
 
-During PostgreSQL installation, remember the password you choose for the `postgres` user and keep the default port:
-
-```text
-5432
-```
-
-You do not need `psql` in your PATH if you use pgAdmin.
-
-## 2. Create the PostgreSQL database
+## 2. Create the PostgreSQL database (native setup)
 
 ### Recommended method: pgAdmin
 
@@ -160,7 +163,7 @@ Password: your PostgreSQL password
 
 ## 3. Run the SQL schema
 
-The schema creates the `users`, `patients`, `doctors`, `specialties`, `doctor_schedules`, `appointments`, `conversations`, `messages`, and `medical_records` tables.
+The schema creates the `users`, `patients`, `doctors`, `specialties`, `doctor_schedules`, `appointments`, `conversations`, `messages`, and `medical_records` tables. `conversations` and `messages` are reserved for future messaging; the current app does not seed or expose them through API routes.
 
 In pgAdmin:
 
@@ -190,8 +193,8 @@ PORT=5000
 SEED_PASSWORD=Password123!
 JWT_SECRET=replace-with-a-long-random-secret
 JWT_EXPIRES_IN=2h
-CLIENT_URL=http://localhost:5174
-MFA_RETURN_OTP=false
+CLIENT_URL=http://localhost:5173
+ALLOW_TEST_OTP_RESPONSE=false
 SMTP_HOST=
 SMTP_PORT=587
 SMTP_SECURE=false
@@ -203,9 +206,9 @@ PGSSLMODE=disable
 
 If your password contains URL characters such as `@`, `:`, `/`, or `#`, URL-encode them in `DATABASE_URL`. For example, `pa@ss` becomes `pa%40ss`. Do not commit `.env` to Git.
 
-For real MFA email delivery, configure the SMTP variables. With `SMTP_HOST` set, the OTP is sent to
-the user's email and is not returned by the API or shown in the UI. Without SMTP, set
-`MFA_RETURN_OTP=true` only for a local demo notification; keep it `false` in production.
+For MFA email delivery, configure the SMTP variables. With SMTP configured, the OTP is sent to
+the user's email and is not returned by the API. For local native testing only, you may set
+`ALLOW_TEST_OTP_RESPONSE=true` to receive the OTP in the API response; never enable this in production.
 
 ## 5. Import the CSV data
 
@@ -233,7 +236,7 @@ The seed script:
 
 The current CSV files do not include blood type, allergies, or chronic conditions. For the demo environment, `seed.js` generates deterministic sample values for those fields for every patient. These values are test data, not real medical information, and existing non-empty values are preserved.
 
-CSV data for which there are no tables in the current schema, such as payments, notifications, and attachments, is not imported.
+The conversations and messages tables are reserved for future messaging and are not populated by the seed script.
 
 ## 6. Start the backend
 
@@ -244,13 +247,13 @@ cd backend
 npm run dev
 ```
 
-The backend should be available at:
+For native setup, the backend should be available directly at:
 
 ```text
 http://localhost:5000
 ```
 
-Quickly verify it in a browser:
+In Docker, access the API through Nginx at `http://localhost:5174/api`; the backend port is not published to the host. For native setup, quickly verify it in a browser:
 
 ```text
 http://localhost:5000/api/health
@@ -296,9 +299,13 @@ Password: Password123!-Patient-1!
 ```
 
 Seeded patients use a unique password based on their CSV `id`. For example, patient `id=2` uses
-`Password123!-Patient-2!`. After the password, the login flow requires a 6-digit MFA code. The code
-is not shown in the application. For local testing, it is written to the backend console; a real
-deployment must deliver it through an SMS/email provider.
+`Password123!-Patient-2!`. After the password, the login flow requires a 6-digit MFA code. Configure SMTP to deliver the code.
+For local native testing only, `ALLOW_TEST_OTP_RESPONSE=true` returns it in the API response. A
+production deployment must deliver it through the configured email provider.
+For local demo logins only, set `NODE_ENV=development` and `ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS=true`
+in the root `.env` for Docker or `backend/.env` for native development. This lets `@example.md` and
+`@example.com` accounts sign in after password verification without an OTP; production always
+requires MFA.
 
 After signing in, you should see the patient dashboard, the patient's appointments, and the option to book an appointment.
 
@@ -359,7 +366,10 @@ npm run build
 Ports used:
 
 ```text
-PostgreSQL: 5432
-Backend API: 5000
-Frontend Vite: 5173
+Docker frontend/Nginx: 5174
+Native frontend/Vite: 5173
+Native backend API: 5000
+Native PostgreSQL: 5432
 ```
+
+In Docker, PostgreSQL and the backend use internal container ports `5432` and `5000`; only Nginx is published to the host.

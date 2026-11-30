@@ -3,9 +3,5 @@ export const getJwtSecret = () => {
     return process.env.JWT_SECRET;
   }
 
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('JWT_SECRET must be configured in production');
-  }
-
-  return 'local-development-secret-change-me';
+  throw new Error('JWT_SECRET must be configured');
 };

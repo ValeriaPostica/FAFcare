@@ -1,9 +1,9 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { 
   Activity, Calendar, FileText, Pill, User, LogOut, ArrowLeft, ChevronLeft, ChevronRight,
   Mail, Lock, Eye, EyeOff, ShieldCheck, CheckCircle2, Clock, 
   Heart, Droplets, Thermometer, Plus, X, Stethoscope, 
-  Building, Check, Users, History, FileCheck, Printer, Search, RefreshCw,
+  Building, Check, Users, History, FileCheck, Printer, Download, Search, RefreshCw,
   TrendingUp, ClipboardList, UserCheck, CalendarClock, Star,
   Award, MessageSquare, BarChart3, PieChart
 } from 'lucide-react';
@@ -475,48 +475,60 @@ export default function App() {
   const handleSubmitAuth = async (e) => {
     e.preventDefault();
     try {
+      const isRegistration = authView === 'register';
+      let authResponse;
+
       if (authView === 'register') {
         if (formData.password !== formData.confirmPassword) {
           alert('Passwords do not match!');
           return;
         }
-        const authResponse = await api('/auth/register', { method: 'POST', body: JSON.stringify(formData) });
-        setChallengeId(authResponse.challengeId);
-        setPendingAuthUser(authResponse.user);
-        setAuthStep('mfa');
-        setOtp('');
-        setNotification(authResponse.otp ? `Development OTP: ${authResponse.otp}` : 'Enter the 6-digit verification code to finish signing in.');
-        setFormData({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
+        authResponse = await api('/auth/register', { method: 'POST', body: JSON.stringify(formData) });
       } else {
-        const authResponse = await api('/auth/login-step1', { method: 'POST', body: JSON.stringify({ email: formData.email, password: formData.password }) });
-        setChallengeId(authResponse.challengeId);
-        setPendingAuthUser(authResponse.user);
-        setAuthStep('mfa');
-        setOtp('');
-        setNotification(authResponse.otp ? `Development OTP: ${authResponse.otp}` : 'Enter the 6-digit verification code to finish signing in.');
+        authResponse = await api('/auth/login-step1', { method: 'POST', body: JSON.stringify({ email: formData.email, password: formData.password }) });
       }
+
+      if (authResponse.token || authResponse.mfaRequired === false) {
+        if (!authResponse.token || !authResponse.user) {
+          throw new Error('Authentication response is missing the token or user.');
+        }
+        completeAuthentication(authResponse, isRegistration);
+        if (isRegistration) setFormData({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
+        return;
+      }
+
+      setChallengeId(authResponse.challengeId);
+      setPendingAuthUser(authResponse.user);
+      setAuthStep('mfa');
+      setOtp('');
+      setNotification(authResponse.otp ? `Development OTP: ${authResponse.otp}` : 'Enter the 6-digit verification code to finish signing in.');
+      if (isRegistration) setFormData({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
     } catch (error) { setNotification(error.message); }
+  };
+
+  const completeAuthentication = (authResponse, isRegistration) => {
+    localStorage.setItem('accessToken', authResponse.token);
+    const authenticatedUser = { ...authResponse.user, avatarColor: 'bg-emerald-600' };
+    localStorage.setItem('currentUser', JSON.stringify(authenticatedUser));
+    setCurrentUser(authenticatedUser);
+    if (isRegistration) {
+      setProfileSurveyData({ ...profileSurveyData, fullName: authResponse.user.fullName });
+      setProfileSurveyOpen(true);
+    } else {
+      setActiveTab('overview');
+    }
+    setAuthStep('credentials');
+    setChallengeId('');
+    setPendingAuthUser(null);
+    setOtp('');
+    setNotification(null);
   };
 
   const handleVerifyMfa = async (e) => {
     e.preventDefault();
     try {
       const authResponse = await api('/auth/verify-mfa', { method: 'POST', body: JSON.stringify({ challengeId, otp }) });
-      localStorage.setItem('accessToken', authResponse.token);
-      const authenticatedUser = { ...authResponse.user, avatarColor: 'bg-emerald-600' };
-      localStorage.setItem('currentUser', JSON.stringify(authenticatedUser));
-      setCurrentUser(authenticatedUser);
-      if (authView === 'register') {
-        setProfileSurveyData({ ...profileSurveyData, fullName: authResponse.user.fullName });
-        setProfileSurveyOpen(true);
-      } else {
-        setActiveTab('overview');
-      }
-      setAuthStep('credentials');
-      setChallengeId('');
-      setPendingAuthUser(null);
-      setOtp('');
-      setNotification(null);
+      completeAuthentication(authResponse, authView === 'register');
     } catch (error) { setNotification(error.message); }
   };
 
@@ -736,6 +748,44 @@ const handleConfirmBooking = async () => {
       <section class="section"><h2>Illness History & Diagnoses</h2>${records}</section><section class="section"><h2>Active Prescriptions</h2>${prescriptions}</section></main></body></html>`;
     if (showPreview) setPdfPreviewHtml(bookletHtml);
     return bookletHtml;
+  };
+
+  const downloadMedicalBookletPdf = async () => {
+    const patientId = currentUser?.patient_id;
+    const token = localStorage.getItem('accessToken');
+    if (!patientId || !token) {
+      setNotification('Unable to download the medical booklet: authentication is required.');
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}/patient/booklet/${patientId}/pdf`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!response.ok) {
+        let errorMessage = 'PDF download failed';
+        try {
+          const errorBody = await response.json();
+          errorMessage = errorBody.error || errorMessage;
+        } catch {
+          errorMessage = `${errorMessage} (${response.status})`;
+        }
+        throw new Error(errorMessage);
+      }
+
+      const pdfBlob = await response.blob();
+      const objectUrl = URL.createObjectURL(pdfBlob);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = objectUrl;
+      downloadLink.download = `FAFcare_Medical_Booklet_${patientId}.pdf`;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (error) {
+      setNotification(`Medical booklet PDF could not be downloaded: ${error.message}`);
+    }
   };
 
   /* ---------- SHARED CLASSES ---------- */
@@ -2277,9 +2327,14 @@ const handleConfirmBooking = async () => {
                           <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-200/70">Electronic health passport & record</p>
                           <h2 className="font-display mt-2 text-3xl font-bold sm:text-4xl">Individual medical booklet</h2>
                         </div>
-                        <button type="button" onClick={() => openMedicalBookletPdf(true)} title="Print medical booklet" aria-label="Print medical booklet" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-emerald-50 backdrop-blur-md transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:bg-white/20 active:translate-y-0">
-                          <Printer className="h-4 w-4" /> Print
-                        </button>
+                        <div className="no-print flex flex-wrap gap-2">
+                          <button type="button" onClick={downloadMedicalBookletPdf} title="Download medical booklet PDF" aria-label="Download medical booklet PDF" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-emerald-50 backdrop-blur-md transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:bg-white/20 active:translate-y-0">
+                            <Download className="h-4 w-4" /> Download PDF
+                          </button>
+                          <button type="button" onClick={() => openMedicalBookletPdf(true)} title="Print medical booklet" aria-label="Print medical booklet" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-emerald-50 backdrop-blur-md transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:bg-white/20 active:translate-y-0">
+                            <Printer className="h-4 w-4" /> Print
+                          </button>
+                        </div>
                       </div>
                       <div className="relative mt-6 flex flex-wrap items-end justify-between gap-4">
                         <div>

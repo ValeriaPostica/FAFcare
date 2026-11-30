@@ -13,8 +13,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    ports:
-      - "5432:5432"
 
   backend:
     build:
@@ -27,19 +25,20 @@ services:
       PGDATABASE: fafcare
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # Disable TLS only for PostgreSQL traffic on the private Docker bridge network.
       PGSSLMODE: disable
       SEED_PASSWORD: ${SEED_PASSWORD:-Password123!}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in the root .env file}
       CLIENT_URL: ${CLIENT_URL:-http://localhost:5174}
-      MFA_RETURN_OTP: ${MFA_RETURN_OTP:-false}
+      ALLOW_TEST_OTP_RESPONSE: ${ALLOW_TEST_OTP_RESPONSE:-false}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
-    ports:
-      - "5000:5000"
+      NODE_ENV: ${NODE_ENV:-production}
+      ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS: ${ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS:-false}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:5000/api/health"]
       interval: 5s

@@ -5,13 +5,15 @@ import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 
 import { pool } from './src/config/db.js';
+import { getJwtSecret } from './src/config/security.js';
 import { listAccounts, loginStep1, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
 import { createDoctorReview, doctorReviews, doctors, schedules, specialties } from './src/controllers/catalogController.js';
 import { createAppointment, listAppointments, updateAppointment } from './src/controllers/appointmentController.js';
-import { auditLogs, booklet, createMedicalRecord, createPrescription, patientProfile, records, updateMedicalRecordRecommendations } from './src/controllers/medicalController.js';
+import { auditLogs, booklet, createMedicalRecord, createPrescription, downloadBookletPdf, patientProfile, records, updateMedicalRecordRecommendations } from './src/controllers/medicalController.js';
 import { authenticate, requirePatientAccess, requireRole } from './src/middleware/auth.js';
 import {
   appointmentQuerySchema,
+  appointmentIdParamsSchema,
   appointmentSchema,
   appointmentUpdateSchema,
   doctorIdParamsSchema,
@@ -32,6 +34,7 @@ import {
 } from './src/middleware/validation.js';
 
 dotenv.config();
+getJwtSecret();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
@@ -45,6 +48,17 @@ app.set('trust proxy', 1);
 
 // Enforce HTTP Security Headers (Mitigates XSS, Clickjacking, MIME-sniffing)
 app.use(helmet());
+
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), fullscreen=(self)');
+  next();
+});
+
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  next();
+});
 
 // Strict Cross-Origin Resource Sharing (CORS) policy
 app.use(cors({
@@ -108,18 +122,19 @@ app.post('/api/doctors/:doctorId/reviews', authenticate, requireRole('patient'),
 app.get('/api/doctor/reviews', authenticate, requireRole('doctor'), doctorReviews);
 
 // Protected Patient Routes (Prevents Unauthorized Access & IDOR)
-app.patch('/api/patients/:patientId/profile', authenticate, requireRole('patient'), validateParams(patientIdParamsSchema), validateBody(profileSchema), requirePatientAccess((req) => req.params.patientId), updatePatientProfile);
-app.get('/api/patients/:patientId', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess((req) => req.params.patientId), patientProfile);
+app.patch('/api/patients/:patientId/profile', authenticate, requireRole('patient'), validateParams(patientIdParamsSchema), validateBody(profileSchema), requirePatientAccess, updatePatientProfile);
+app.get('/api/patients/:patientId', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess, patientProfile);
 app.get('/api/patient/audit-logs', authenticate, requireRole('patient'), auditLogs);
 
 // Appointment Management Routes
 app.get('/api/appointments', authenticate, requireRole('patient', 'doctor', 'admin'), validateQuery(appointmentQuerySchema), listAppointments);
 app.post('/api/appointments', authenticate, requireRole('patient'), validateBody(appointmentSchema), createAppointment);
-app.patch('/api/appointments/:id', authenticate, requireRole('doctor', 'admin'), validateBody(appointmentUpdateSchema), updateAppointment);
+app.patch('/api/appointments/:id', authenticate, requireRole('doctor', 'patient', 'admin'), validateParams(appointmentIdParamsSchema), validateBody(appointmentUpdateSchema), updateAppointment);
 
 // Medical Record Routes (Restricted to authorized users)
-app.get('/api/patients/:patientId/medical-records', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess((req) => req.params.patientId), records);
-app.get('/api/patient/booklet/:patientId', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess((req) => req.params.patientId), booklet);
+app.get('/api/patients/:patientId/medical-records', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess, records);
+app.get('/api/patient/booklet/:patientId', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess, booklet);
+app.get('/api/patient/booklet/:patientId/pdf', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess, downloadBookletPdf);
 
 // Doctor Operations (Strictly restricted to 'doctor' role)
 app.post('/api/medical-records', authenticate, requireRole('doctor'), validateBody(medicalRecordSchema), createMedicalRecord);

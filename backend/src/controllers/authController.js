@@ -3,12 +3,17 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { query, pool } from '../config/db.js';
 import { getJwtSecret } from '../config/security.js';
-import { isSmtpConfigured, sendMfaOtpEmail } from '../services/emailService.js';
+import { sendMfaOtpEmail } from '../services/emailService.js';
 
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '2h';
 const MFA_TTL_MS = 5 * 60 * 1000;
 const MFA_MAX_ATTEMPTS = 5;
 const mfaChallenges = new Map();
+const shouldBypassExampleDomainMfa = (email) =>
+  process.env.NODE_ENV !== 'production' &&
+  process.env.ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS === 'true' &&
+  typeof email === 'string' &&
+  /@example\.(md|com)$/i.test(email);
 
 // Helper: Formats user objects securely (excluding password hashes)
 const publicUser = (row) => ({
@@ -48,9 +53,8 @@ const createMfaChallenge = async (user) => {
   const otp = crypto.randomInt(100000, 1000000).toString();
   const challengeId = crypto.randomBytes(32).toString('base64url');
   const email = typeof user.email === 'string' ? user.email : '';
-  const isTestAccount = email.toLowerCase().includes('@example');
   const returnOtp = process.env.NODE_ENV !== 'production' &&
-    (isTestAccount || process.env.MFA_RETURN_OTP === 'true' || !isSmtpConfigured());
+    process.env.ALLOW_TEST_OTP_RESPONSE === 'true';
 
   mfaChallenges.set(challengeId, {
     userId: user.id,
@@ -66,8 +70,6 @@ const createMfaChallenge = async (user) => {
       mfaChallenges.delete(challengeId);
       throw error;
     }
-  } else {
-    console.info(`[MFA OTP fallback] ${email}: ${otp}`);
   }
 
   return {
@@ -139,6 +141,14 @@ export async function loginStep1(req, res, next) {
     }
 
     const userData = publicUser(user);
+    if (shouldBypassExampleDomainMfa(user.email)) {
+      return res.json({
+        token: generateToken(userData),
+        user: userData,
+        mfaRequired: false,
+      });
+    }
+
     const challenge = await createMfaChallenge(userData);
 
     res.json({
@@ -206,6 +216,14 @@ export async function register(req, res, next) {
     };
 
     const userData = publicUser(combinedUserData);
+    if (shouldBypassExampleDomainMfa(userData.email)) {
+      return res.status(201).json({
+        token: generateToken(userData),
+        user: userData,
+        mfaRequired: false,
+      });
+    }
+
     const challenge = await createMfaChallenge(userData);
 
     res.status(201).json({

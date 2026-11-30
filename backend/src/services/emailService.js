@@ -2,7 +2,7 @@ import nodemailer from 'nodemailer';
 
 const getPort = () => Number(process.env.SMTP_PORT || 587);
 
-export const isSmtpConfigured = () =>
+const isSmtpConfigured = () =>
   Boolean(process.env.SMTP_HOST && process.env.SMTP_HOST.trim());
 
 export async function sendMfaOtpEmail({ email, otpCode, expiresInMinutes = 5 }) {

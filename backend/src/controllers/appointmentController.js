@@ -60,7 +60,7 @@ export async function createAppointment(req, res, next) {
       return res.status(400).json({ error: 'scheduled_at must be in the future' });
     }
 
-    if (patient_id && patient_id !== req.user.patientId) {
+    if (patient_id && String(patient_id).toLowerCase() !== String(req.user.patientId).toLowerCase()) {
       return res.status(403).json({ error: 'You can create appointments only for yourself' });
     }
 
@@ -137,24 +137,39 @@ export async function updateAppointment(req, res, next) {
   try {
     const { status } = req.body;
     const role = req.user.role.toLowerCase();
-    const params = [status, req.params.id];
-    let ownership = '';
-
-    if (role === 'doctor') {
-      params.push(req.user.doctorId);
-      ownership = ' AND a.doctor_id = $3';
-    }
-
-    const result = await query(`
-      UPDATE appointments a
-      SET status = $1
-      WHERE a.id = $2${ownership}
-      RETURNING a.id
-    `, params);
-
-    if (!result.rows[0]) {
+    const appointmentResult = await query(
+      'SELECT patient_id, doctor_id FROM appointments WHERE id = $1',
+      [req.params.id]
+    );
+    const appointment = appointmentResult.rows[0];
+    if (!appointment) {
       return res.status(404).json({ error: 'Appointment not found' });
     }
+
+    let updateSql = 'UPDATE appointments SET status = $1 WHERE id = $2';
+    let updateParams = [status, req.params.id];
+
+    if (role === 'doctor') {
+      if (String(appointment.doctor_id).toLowerCase() !== String(req.user.doctorId).toLowerCase()) {
+        return res.status(403).json({ error: 'Doctors can update only their own appointments' });
+      }
+      updateSql += ' AND doctor_id = $3';
+      updateParams.push(req.user.doctorId);
+    } else if (role === 'patient') {
+      if (String(appointment.patient_id).toLowerCase() !== String(req.user.patientId).toLowerCase()) {
+        return res.status(403).json({ error: 'Patients can update only their own appointments' });
+      }
+      if (status !== 'cancelled') {
+        return res.status(403).json({ error: 'Patients can only cancel appointments' });
+      }
+      updateSql += ' AND patient_id = $3';
+      updateParams.push(req.user.patientId);
+    } else if (role !== 'admin') {
+      return res.status(403).json({ error: 'Insufficient permissions' });
+    }
+
+    const result = await query(`${updateSql} RETURNING id`, updateParams);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Appointment not found' });
 
     const updated = await query(`${appointmentSelect} WHERE a.id = $1`, [req.params.id]);
     res.json(updated.rows[0]);
