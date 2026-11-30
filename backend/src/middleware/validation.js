@@ -31,6 +31,7 @@ export const registerSchema = z.object({
 
 export const patientIdParamsSchema = z.object({ patientId: uuid }).strict();
 export const doctorIdParamsSchema = z.object({ doctorId: uuid }).strict();
+export const appointmentIdParamsSchema = z.object({ id: uuid }).strict();
 export const medicalRecordIdParamsSchema = z.object({ recordId: uuid }).strict();
 export const reviewSchema = z.object({
   appointment_id: uuid,

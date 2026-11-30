@@ -44,23 +44,13 @@ export async function createDoctorReview(req, res, next) {
   try {
     const { appointment_id, rating, comment } = req.body;
     const { rows: appointmentRows } = await query(`
-      SELECT id, doctor_id, patient_id, status
+      SELECT id, doctor_id, patient_id
       FROM appointments
-      WHERE id = $1 AND doctor_id = $2 AND patient_id = $3
+      WHERE id = $1 AND doctor_id = $2 AND patient_id = $3 AND status = 'completed'
     `, [appointment_id, req.params.doctorId, req.user.patientId]);
 
     const appointment = appointmentRows[0];
     if (!appointment) return res.status(404).json({ error: 'Completed appointment not found for this doctor' });
-    const { rows: recordRows } = await query(`
-      SELECT 1 FROM medical_records
-      WHERE patient_id = $1 AND verified_by_doctor_id = $2 AND created_at >= (
-        SELECT scheduled_at FROM appointments WHERE id = $3
-      )
-      LIMIT 1
-    `, [appointment.patient_id, appointment.doctor_id, appointment.id]);
-    if (appointment.status !== 'completed' && !recordRows[0]) {
-      return res.status(409).json({ error: 'A review can be added only after a completed consultation' });
-    }
 
     const { rows } = await query(`
       INSERT INTO doctor_reviews (doctor_id, patient_id, appointment_id, rating, comment)

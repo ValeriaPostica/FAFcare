@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { getJwtSecret } from '../config/security.js';
+import { query } from '../config/db.js';
 
 export const authenticate = (req, res, next) => {
   const authorization = req.get('Authorization');
@@ -32,17 +33,37 @@ export const requireRole = (...allowedRoles) => {
   };
 };
 
-export const requirePatientAccess = (getPatientId) => (req, res, next) => {
-  const requestedPatientId = getPatientId(req);
+export const requirePatientAccess = async (req, res, next) => {
+  const targetPatientId = req.params.patientId || req.body?.patient_id;
   const role = req.user?.role?.toLowerCase();
 
-  if (role === 'patient' && req.user.patientId !== requestedPatientId) {
-    return res.status(403).json({ error: 'Patients can access only their own data' });
+  if (role === 'admin') return next();
+
+  if (role === 'patient') {
+    if (!targetPatientId || String(req.user.patientId).toLowerCase() !== String(targetPatientId).toLowerCase()) {
+      return res.status(403).json({ error: 'Patients can access only their own data' });
+    }
+    return next();
   }
 
-  if (!['patient', 'doctor', 'admin'].includes(role)) {
-    return res.status(403).json({ error: 'Insufficient permissions' });
+  if (role === 'doctor') {
+    if (req.method !== 'GET' || !targetPatientId) {
+      return res.status(403).json({ error: 'Doctors can only view patients they are assigned to' });
+    }
+
+    try {
+      const { rows } = await query(
+        'SELECT 1 FROM appointments WHERE doctor_id = $1 AND patient_id = $2 LIMIT 1',
+        [req.user.doctorId, targetPatientId]
+      );
+      if (!rows[0]) {
+        return res.status(403).json({ error: 'Doctor has no appointment relationship with this patient' });
+      }
+      return next();
+    } catch (error) {
+      return next(error);
+    }
   }
 
-  next();
+  return res.status(403).json({ error: 'Insufficient permissions' });
 };
