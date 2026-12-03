@@ -37,7 +37,11 @@ dotenv.config();
 getJwtSecret();
 
 const app = express();
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = Number(process.env.PORT || 5000);
+const allowedOrigins = (process.env.CORS_ORIGIN || process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 // Nginx is the single trusted reverse proxy in the Docker deployment.
 app.set('trust proxy', 1);
@@ -62,7 +66,7 @@ app.use('/api', (req, res, next) => {
 
 // Strict Cross-Origin Resource Sharing (CORS) policy
 app.use(cors({
-  origin: process.env.CLIENT_URL || 'http://localhost:5173',
+  origin: allowedOrigins,
   credentials: true
 }));
 
