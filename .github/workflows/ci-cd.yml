@@ -1,0 +1,60 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches:
+      - master
+  push:
+    branches:
+      - master
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Check and test backend
+        working-directory: backend
+        env:
+          JWT_SECRET: ci-test-secret
+          NODE_ENV: test
+        run: |
+          node --check server.js
+          npm test --if-present
+          npm run lint --if-present
+
+      - name: Build frontend
+        run: npm run build --prefix frontend
+
+  deploy:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deployment
+        run: curl -f -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"

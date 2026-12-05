@@ -306,7 +306,7 @@ export default function App() {
   const api = async (path, options = {}) => {
     const { silent, ...fetchOptions } = options;
     const token = localStorage.getItem('accessToken');
-    const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}${path}`, {
+    const response = await fetch(`${import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api')}${path}`, {
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -760,7 +760,7 @@ const handleConfirmBooking = async () => {
 
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}/patient/booklet/${patientId}/pdf`,
+        `${import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api')}/patient/booklet/${patientId}/pdf`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!response.ok) {

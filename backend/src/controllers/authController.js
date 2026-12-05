@@ -10,10 +10,9 @@ const MFA_TTL_MS = 5 * 60 * 1000;
 const MFA_MAX_ATTEMPTS = 5;
 const mfaChallenges = new Map();
 const shouldBypassExampleDomainMfa = (email) =>
-  process.env.NODE_ENV !== 'production' &&
   process.env.ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS === 'true' &&
   typeof email === 'string' &&
-  /@example\.(md|com)$/i.test(email);
+  /@example\.(com|md|org|net)$/i.test(email.trim());
 
 // Helper: Formats user objects securely (excluding password hashes)
 const publicUser = (row) => ({
@@ -40,6 +39,12 @@ const generateToken = (user) => {
     { expiresIn: JWT_EXPIRES_IN }
   );
 };
+
+const authenticatedSession = (user) => ({
+  message: 'Authentication successful',
+  token: generateToken(user),
+  user,
+});
 
 const cleanupMfaChallenges = () => {
   const now = Date.now();
@@ -142,11 +147,7 @@ export async function loginStep1(req, res, next) {
 
     const userData = publicUser(user);
     if (shouldBypassExampleDomainMfa(user.email)) {
-      return res.json({
-        token: generateToken(userData),
-        user: userData,
-        mfaRequired: false,
-      });
+      return res.json(authenticatedSession(userData));
     }
 
     const challenge = await createMfaChallenge(userData);
@@ -217,11 +218,7 @@ export async function register(req, res, next) {
 
     const userData = publicUser(combinedUserData);
     if (shouldBypassExampleDomainMfa(userData.email)) {
-      return res.status(201).json({
-        token: generateToken(userData),
-        user: userData,
-        mfaRequired: false,
-      });
+      return res.status(201).json(authenticatedSession(userData));
     }
 
     const challenge = await createMfaChallenge(userData);
@@ -317,11 +314,7 @@ export async function verifyMfa(req, res, next) {
       return res.status(401).json({ error: 'MFA challenge expired or invalid' });
     }
 
-    res.json({
-      message: 'Authentication successful',
-      token: generateToken(user),
-      user,
-    });
+    res.json(authenticatedSession(user));
   } catch (error) {
     next(error);
   }

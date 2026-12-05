@@ -3,6 +3,9 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { pool } from './src/config/db.js';
 import { getJwtSecret } from './src/config/security.js';
@@ -36,8 +39,13 @@ import {
 dotenv.config();
 getJwtSecret();
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = Number(process.env.PORT || 5000);
+const allowedOrigins = (process.env.CORS_ORIGIN || process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 // Nginx is the single trusted reverse proxy in the Docker deployment.
 app.set('trust proxy', 1);
@@ -62,7 +70,7 @@ app.use('/api', (req, res, next) => {
 
 // Strict Cross-Origin Resource Sharing (CORS) policy
 app.use(cors({
-  origin: process.env.CLIENT_URL || 'http://localhost:5173',
+  origin: allowedOrigins,
   credentials: true
 }));
 
@@ -140,6 +148,16 @@ app.get('/api/patient/booklet/:patientId/pdf', authenticate, validateParams(pati
 app.post('/api/medical-records', authenticate, requireRole('doctor'), validateBody(medicalRecordSchema), createMedicalRecord);
 app.patch('/api/medical-records/:recordId/recommendations', authenticate, requireRole('doctor'), validateParams(medicalRecordIdParamsSchema), validateBody(medicalRecordRecommendationsSchema), updateMedicalRecordRecommendations);
 app.post('/api/prescriptions', authenticate, requireRole('doctor'), validateBody(prescriptionSchema), createPrescription);
+
+const frontendDistPath = path.join(__dirname, '../frontend/dist');
+if (existsSync(frontendDistPath)) {
+  app.use(express.static(frontendDistPath));
+  app.get(/^(?!\/api).*/, (req, res, next) => {
+    res.sendFile(path.join(frontendDistPath, 'index.html'), (error) => {
+      if (error) next(error);
+    });
+  });
+}
 
 // ==========================================
 // 4. GLOBAL ERROR HANDLING MIDDLEWARE

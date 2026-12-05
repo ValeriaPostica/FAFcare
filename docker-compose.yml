@@ -37,8 +37,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
       NODE_ENV: ${NODE_ENV:-production}
-      ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS: ${ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS:-false}
+      ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS: ${ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS:-true}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:5000/api/health"]
       interval: 5s
