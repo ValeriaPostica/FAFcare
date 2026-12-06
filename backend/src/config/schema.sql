@@ -107,17 +107,30 @@ CREATE TABLE IF NOT EXISTS conversations (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     patient_id UUID REFERENCES patients(id),
     doctor_id UUID REFERENCES doctors(id),
+    appointment_id UUID REFERENCES appointments(id) ON DELETE CASCADE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS appointment_id UUID REFERENCES appointments(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS conversations_appointment_id_unique_idx
+    ON conversations (appointment_id) WHERE appointment_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS messages (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     conversation_id UUID REFERENCES conversations(id) ON DELETE CASCADE,
     sender_id UUID REFERENCES users(id),
+    client_message_id UUID,
     text TEXT,
     message_type VARCHAR(20) DEFAULT 'text',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS client_message_id UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS messages_idempotency_idx
+    ON messages (conversation_id, sender_id, client_message_id)
+    WHERE client_message_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messages_conversation_created_idx
+    ON messages (conversation_id, created_at, id);
 
 CREATE TABLE IF NOT EXISTS medical_records (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

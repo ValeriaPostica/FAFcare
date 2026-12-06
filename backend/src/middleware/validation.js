@@ -32,6 +32,23 @@ export const registerSchema = z.object({
 export const patientIdParamsSchema = z.object({ patientId: uuid }).strict();
 export const doctorIdParamsSchema = z.object({ doctorId: uuid }).strict();
 export const appointmentIdParamsSchema = z.object({ id: uuid }).strict();
+export const chatConversationParamsSchema = z.object({ id: uuid }).strict();
+export const chatConversationSchema = z.object({ appointment_id: uuid }).strict();
+export const chatMessageSchema = z.object({
+  conversation_id: uuid,
+  client_message_id: uuid,
+  text: nonEmptyText(4000),
+}).strict();
+export const chatMessagesQuerySchema = z.object({
+  before_created_at: z.string().datetime({ offset: true }).optional(),
+  before_id: uuid.optional(),
+  after_created_at: z.string().datetime({ offset: true }).optional(),
+  after_id: uuid.optional(),
+}).strict().refine((query) => (
+  Boolean(query.before_created_at) === Boolean(query.before_id)
+  && Boolean(query.after_created_at) === Boolean(query.after_id)
+  && !(query.before_created_at && query.after_created_at)
+), 'Message cursors must be provided as complete before/after pairs');
 export const medicalRecordIdParamsSchema = z.object({ recordId: uuid }).strict();
 export const reviewSchema = z.object({
   appointment_id: uuid,

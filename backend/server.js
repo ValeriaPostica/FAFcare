@@ -12,6 +12,7 @@ import { getJwtSecret } from './src/config/security.js';
 import { listAccounts, loginStep1, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
 import { createDoctorReview, doctorReviews, doctors, schedules, specialties } from './src/controllers/catalogController.js';
 import { createAppointment, listAppointments, updateAppointment } from './src/controllers/appointmentController.js';
+import { createChatMessage, ensureChatSchema, getConversationMessages, openAppointmentConversation } from './src/controllers/chatController.js';
 import { auditLogs, booklet, createMedicalRecord, createPrescription, downloadBookletPdf, patientProfile, records, updateMedicalRecordRecommendations } from './src/controllers/medicalController.js';
 import { authenticate, requirePatientAccess, requireRole } from './src/middleware/auth.js';
 import {
@@ -19,6 +20,10 @@ import {
   appointmentIdParamsSchema,
   appointmentSchema,
   appointmentUpdateSchema,
+  chatConversationParamsSchema,
+  chatConversationSchema,
+  chatMessageSchema,
+  chatMessagesQuerySchema,
   doctorIdParamsSchema,
   loginSchema,
   mfaSchema,
@@ -139,6 +144,10 @@ app.get('/api/appointments', authenticate, requireRole('patient', 'doctor', 'adm
 app.post('/api/appointments', authenticate, requireRole('patient'), validateBody(appointmentSchema), createAppointment);
 app.patch('/api/appointments/:id', authenticate, requireRole('doctor', 'patient', 'admin'), validateParams(appointmentIdParamsSchema), validateBody(appointmentUpdateSchema), updateAppointment);
 
+app.post('/api/chat/conversations', authenticate, requireRole('patient', 'doctor'), validateBody(chatConversationSchema), openAppointmentConversation);
+app.get('/api/chat/messages/:id', authenticate, requireRole('patient', 'doctor'), validateParams(chatConversationParamsSchema), validateQuery(chatMessagesQuerySchema), getConversationMessages);
+app.post('/api/chat/messages', authenticate, requireRole('patient', 'doctor'), validateBody(chatMessageSchema), createChatMessage);
+
 // Medical Record Routes (Restricted to authorized users)
 app.get('/api/patients/:patientId/medical-records', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess, records);
 app.get('/api/patient/booklet/:patientId', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess, booklet);
@@ -179,6 +188,8 @@ app.use((error, req, res, next) => {
 });
 
 // Start Server
+await ensureChatSchema();
+
 app.listen(PORT, () => {
   console.log(`Secure application server listening on http://localhost:${PORT}`);
 });
