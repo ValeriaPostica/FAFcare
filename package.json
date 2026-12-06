@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "build": "npm install --prefix backend && npm install --prefix frontend --include=dev && npm run build --prefix frontend",
+    "build": "npm install --prefix backend && NODE_ENV=development npm install --prefix frontend && (cd frontend && node ./node_modules/vite/bin/vite.js build)",
     "start": "npm start --prefix backend"
   },
   "dependencies": {
