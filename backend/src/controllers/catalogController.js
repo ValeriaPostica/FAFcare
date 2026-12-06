@@ -29,7 +29,7 @@ export async function schedules(req, res, next) {
       FROM doctor_schedules ds
       LEFT JOIN appointments a
         ON a.schedule_slot_id = ds.id
-       AND a.status <> 'cancelled'
+       AND a.status IS DISTINCT FROM 'cancelled'
       WHERE ds.doctor_id = $1
         AND ds.is_available = TRUE
         AND a.id IS NULL

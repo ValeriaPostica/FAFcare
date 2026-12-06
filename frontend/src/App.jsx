@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import ChatPanel from './components/ChatPanel.jsx';
 import { 
   Activity, Calendar, FileText, Pill, User, LogOut, ArrowLeft, ChevronLeft, ChevronRight,
   Mail, Lock, Eye, EyeOff, ShieldCheck, CheckCircle2, Clock, 
@@ -303,7 +304,7 @@ export default function App() {
   const availableTimeSlots = scheduleSlots.filter((slot) => String(slot.date).slice(0, 10) === selectedDate);
 
   /* ---------- API ---------- */
-  const api = async (path, options = {}) => {
+  const api = useCallback(async (path, options = {}) => {
     const { silent, ...fetchOptions } = options;
     const token = localStorage.getItem('accessToken');
     const response = await fetch(`${import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api')}${path}`, {
@@ -339,7 +340,7 @@ export default function App() {
       throw new Error(serverMessage);
     }
     return body;
-  };
+  }, []);
 
   const handleLogout = () => {
     localStorage.removeItem('accessToken');
@@ -386,7 +387,10 @@ export default function App() {
       .then((slots) => {
         if (!active) return;
         setScheduleSlots(slots);
-        const firstSlot = slots.find((slot) => String(slot.date).slice(0, 10) === selectedDate);
+        const firstSlot = slots[0];
+        if (firstSlot) {
+          setSelectedDate(String(firstSlot.date).slice(0, 10));
+        }
         setSelectedScheduleSlotId(firstSlot?.id || null);
       })
       .catch((error) => {
@@ -1602,6 +1606,7 @@ const handleConfirmBooking = async () => {
                 <button onClick={() => setDoctorView('calendar')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all duration-200 ease-in-out ${doctorView === 'calendar' ? 'bg-teal-800 text-white fc-e1' : 'text-slate-600 hover:bg-slate-100'}`}><Calendar className="h-4 w-4" /> Calendar</button>
                 <button onClick={() => setDoctorView('appointments')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all duration-200 ease-in-out ${doctorView === 'appointments' ? 'bg-teal-800 text-white fc-e1' : 'text-slate-600 hover:bg-slate-100'}`}><Users className="h-4 w-4" /> Consultations</button>
                 <button onClick={() => setDoctorView('completed')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all duration-200 ease-in-out ${doctorView === 'completed' ? 'bg-teal-800 text-white fc-e1' : 'text-slate-600 hover:bg-slate-100'}`}><Check className="h-4 w-4" /> Completed</button>
+                <button onClick={() => setDoctorView('chat')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all duration-200 ease-in-out ${doctorView === 'chat' ? 'bg-teal-800 text-white fc-e1' : 'text-slate-600 hover:bg-slate-100'}`}><MessageSquare className="h-4 w-4" /> Chat</button>
               </div>
               <p className="tnum text-xs font-semibold text-slate-500">{doctorView === 'completed' ? completedDoctorAppointments.length : pendingDoctorAppointments.length} consultation(s)</p>
             </div>
@@ -1660,6 +1665,10 @@ const handleConfirmBooking = async () => {
                   </div>
                 )}
               </div>
+            )}
+
+            {doctorView === 'chat' && (
+              <ChatPanel appointments={appointments} currentUser={currentUser} api={api} />
             )}
 
             {doctorView === 'calendar' && (
@@ -1894,6 +1903,7 @@ const handleConfirmBooking = async () => {
   const patientNavItems = [
     { id: 'overview', label: 'Home', hint: 'Snapshot', icon: Activity, count: null },
     { id: 'appointments', label: 'Appointments', hint: 'Upcoming visits', icon: Calendar, count: upcomingAppointments.length },
+    { id: 'chat', label: 'Chat', hint: 'Patient messages', icon: MessageSquare, count: null },
     { id: 'history', label: 'Medical history', hint: 'Past consultations', icon: History, count: bookletRecords.length },
     { id: 'booklet', label: 'Medical booklet', hint: 'Health passport', icon: FileText, count: null },
   ];
@@ -2249,6 +2259,10 @@ const handleConfirmBooking = async () => {
                   </div>
                 )}
               </div>
+            )}
+
+            {activeTab === 'chat' && (
+              <ChatPanel appointments={appointments} currentUser={currentUser} api={api} />
             )}
 
             {activeTab === 'history' && (

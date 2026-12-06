@@ -124,12 +124,28 @@ async function seed() {
       WITH ordered_doctors AS (
         SELECT d.id, ROW_NUMBER() OVER (ORDER BY u.full_name) AS doctor_number
         FROM doctors d JOIN users u ON u.id = d.user_id
+      ),
+      review_stats AS (
+        SELECT doctor_id, ROUND(AVG(rating)::numeric, 2) AS average_rating, COUNT(*)::int AS review_count
+        FROM doctor_reviews
+        GROUP BY doctor_id
       )
       UPDATE doctors d
-      SET experience_years = 5 + (ordered_doctors.doctor_number::int % 12),
-          rating_average = CASE WHEN d.rating_count = 0 THEN 4.0 + ((ordered_doctors.doctor_number::int % 10) / 10.0) ELSE d.rating_average END
+      SET experience_years = CASE
+            WHEN d.experience_years IS NULL OR d.experience_years <= 0
+              THEN 5 + (ordered_doctors.doctor_number::int % 12)
+            ELSE d.experience_years
+          END,
+          rating_average = CASE
+            WHEN review_stats.average_rating IS NOT NULL THEN review_stats.average_rating
+            WHEN d.rating_average IS NULL OR d.rating_average <= 0
+              THEN 4.0 + ((ordered_doctors.doctor_number::int % 10) / 10.0)
+            ELSE d.rating_average
+          END,
+          rating_count = COALESCE(review_stats.review_count, d.rating_count)
       FROM ordered_doctors
-      WHERE d.id = ordered_doctors.id AND (d.experience_years <= 0 OR (d.rating_count = 0 AND d.rating_average <= 0))
+      LEFT JOIN review_stats ON review_stats.doctor_id = ordered_doctors.id
+      WHERE d.id = ordered_doctors.id
     `);
 
     const adminPasswordHash = await bcrypt.hash(adminPassword(), 10);
@@ -142,7 +158,8 @@ async function seed() {
     for (const row of await csvRows('doctor_schedules.csv')) {
       await client.query(`INSERT INTO doctor_schedules (id, doctor_id, date, start_time, end_time, is_available)
         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO UPDATE SET date = EXCLUDED.date,
-        start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time, is_available = EXCLUDED.is_available`,
+        start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time,
+        is_available = doctor_schedules.is_available AND EXCLUDED.is_available`,
         [uuidFor('schedule', row.id), uuidFor('doctor', row.doctor_id), row.date, row.start_time, row.end_time, row.is_available !== '0']);
     }
 
@@ -153,7 +170,7 @@ async function seed() {
       FROM doctors d
       CROSS JOIN generate_series(
         CURRENT_DATE,
-        CURRENT_DATE + INTERVAL '30 days',
+        CURRENT_DATE + INTERVAL '3 months',
         INTERVAL '1 day'
       ) AS dates(schedule_date)
       CROSS JOIN (VALUES
@@ -179,6 +196,18 @@ async function seed() {
         [uuidFor('appointment', row.id), uuidFor('patient', row.patient_id), uuidFor('doctor', row.doctor_id), row.schedule_slot_id ? uuidFor('schedule', row.schedule_slot_id) : null,
           valueOr(row.appointment_type, 'offline'), valueOr(row.status, 'pending'), row.scheduled_at, row.created_at, price]);
     }
+
+    await client.query(`
+      UPDATE doctor_schedules ds
+      SET is_available = FALSE
+      WHERE ds.is_available = TRUE
+        AND EXISTS (
+          SELECT 1
+          FROM appointments a
+          WHERE a.schedule_slot_id = ds.id
+            AND a.status IS DISTINCT FROM 'cancelled'
+        )
+    `);
 
     for (const row of await csvRows('medical_data_general.csv')) {
       await client.query(`INSERT INTO medical_records (id, patient_id, diagnosis, notes, recommendations, created_at)
