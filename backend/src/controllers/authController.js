@@ -12,8 +12,8 @@ const mfaChallenges = new Map();
 const shouldBypassExampleDomainMfa = (email) =>
   process.env.ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS === 'true' &&
   typeof email === 'string' &&
-  /@example\.(com|md|org|net)$/i.test(email.trim());
-
+  /@(example\.(com|md|org|net)|fafcare\.(com|local))$/i.test(email.trim());
+  
 // Helper: Formats user objects securely (excluding password hashes)
 const publicUser = (row) => ({
   id: row.user_id || row.id,
