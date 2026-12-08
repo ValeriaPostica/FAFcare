@@ -15,6 +15,7 @@ import { createAppointment, listAppointments, updateAppointment } from './src/co
 import { createChatMessage, ensureChatSchema, getConversationMessages, openAppointmentConversation } from './src/controllers/chatController.js';
 import { auditLogs, booklet, createMedicalRecord, createPrescription, downloadBookletPdf, patientProfile, records, updateMedicalRecordRecommendations } from './src/controllers/medicalController.js';
 import { authenticate, requirePatientAccess, requireRole } from './src/middleware/auth.js';
+import adminRoutes from './src/routes/adminRoutes.js';
 import {
   appointmentQuerySchema,
   appointmentIdParamsSchema,
@@ -127,6 +128,7 @@ app.post('/api/auth/verify-mfa', mfaVerifyLimiter, validateBody(mfaSchema), veri
 app.post('/api/auth/resend-mfa', mfaResendLimiter, validateBody(resendMfaSchema), resendMfa);
 app.post('/api/auth/register', authLimiter, validateBody(registerSchema), register);
 app.get('/api/admin/accounts', authenticate, requireRole('admin'), listAccounts);
+app.use('/api/admin', adminRoutes);
 
 app.get('/api/specialties', specialties);
 app.get('/api/doctors', doctors);

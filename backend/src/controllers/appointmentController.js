@@ -2,6 +2,7 @@ import { pool, query } from '../config/db.js';
 
 const appointmentSelect = `
   SELECT a.id, a.patient_id, a.doctor_id, a.schedule_slot_id, a.appointment_type,
+         a.status AS stored_status,
          CASE WHEN a.status = 'completed' OR EXISTS (
            SELECT 1 FROM medical_records mr
            WHERE mr.patient_id = a.patient_id

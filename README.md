@@ -327,7 +327,12 @@ Email: admin@fafcare.com
 Password: Password123!-Admin!
 ```
 
-After signing in, you should see the administrator dashboard with a summary of doctors, specialties, and appointments.
+After signing in, you should see the administrator dashboard with account and appointment summaries.
+
+The administrator dashboard shows totals for all registered accounts and appointments. Upcoming
+appointments are future pending or confirmed appointments; cancelled appointments are counted
+separately. The accounts view lists active accounts. Administrators can search and filter both
+views and confirm pending appointments. Confirmation does not change a doctor's schedule slot.
 
 To test all roles, click **Log out** after each test and sign in with the next account.
 
