@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import ChatPanel from './components/ChatPanel.jsx';
 import { 
   Activity, Calendar, FileText, Pill, User, LogOut, ArrowLeft, ChevronLeft, ChevronRight,
@@ -6,7 +6,7 @@ import {
   Heart, Droplets, Thermometer, Plus, X, Stethoscope, 
   Building, Check, Users, History, FileCheck, Printer, Download, Search, RefreshCw,
   TrendingUp, ClipboardList, UserCheck, CalendarClock, Star,
-  Award, MessageSquare, BarChart3, PieChart
+  Award, MessageSquare, BarChart3, PieChart, AlertCircle
 } from 'lucide-react';
 
 /* -------------------------------------------------------------------------
@@ -221,6 +221,84 @@ const todayDateInputValue = () => {
   return date.toISOString().slice(0, 10);
 };
 
+/* ---------- ONBOARDING QUESTIONNAIRE VALIDATION ---------- */
+const SURVEY_BLOOD_TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const SURVEY_FIELDS = ['fullName', 'birthDate', 'insuranceType', 'bloodType', 'allergies', 'chronicConditions'];
+
+// Strict DD.MM.YYYY: exact format, a date that really exists, not in the future. Returns { iso } or { error }.
+const parseSurveyBirthDate = (value) => {
+  const text = String(value ?? '').trim();
+  if (!text) return { error: 'Enter your date of birth.' };
+  const match = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(text);
+  if (!match) return { error: 'Use the format DD.MM.YYYY, for example 25.03.1990.' };
+  const [, dd, mm, yyyy] = match;
+  const day = Number(dd);
+  const month = Number(mm);
+  const year = Number(yyyy);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return { error: 'This date does not exist. Check the day and the month.' };
+  }
+  if (year < 1900) return { error: 'Enter a year from 1900 onwards.' };
+  const now = new Date();
+  if (date.getTime() > Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) {
+    return { error: 'Date of birth cannot be in the future.' };
+  }
+  return { iso: `${yyyy}-${mm}-${dd}` };
+};
+
+// Auto-inserts the dots while typing: 25031990 -> 25.03.1990. Also converts a pasted 1990-03-25 / 25/03/1990.
+// isDeleting stops the trailing dot from being re-added, otherwise Backspace could never remove it.
+const formatBirthDateInput = (raw, isDeleting = false) => {
+  const iso = /^\s*(\d{4})[-/.](\d{2})[-/.](\d{2})\s*$/.exec(raw);
+  const digits = (iso ? `${iso[3]}${iso[2]}${iso[1]}` : String(raw)).replace(/\D/g, '').slice(0, 8);
+  let out = digits.slice(0, 2);
+  if (digits.length > 2 || (digits.length === 2 && !isDeleting)) out += `.${digits.slice(2, 4)}`;
+  if (digits.length > 4 || (digits.length === 4 && !isDeleting)) out += `.${digits.slice(4, 8)}`;
+  return out;
+};
+
+const validateSurveyField = (name, rawValue) => {
+  const value = String(rawValue ?? '').trim();
+  switch (name) {
+    case 'fullName':
+      if (!value) return 'Enter your full name.';
+      if (value.length < 2) return 'Full name must be at least 2 characters.';
+      return '';
+    case 'birthDate':
+      return parseSurveyBirthDate(value).error || '';
+    case 'insuranceType':
+      return value ? '' : 'Enter your medical insurance type.';
+    case 'bloodType':
+      if (!value) return 'Select your blood type.';
+      return SURVEY_BLOOD_TYPES.includes(value) ? '' : 'Select a blood type from the list.';
+    case 'allergies':
+      return value ? '' : 'List your allergies, or write “None”.';
+    case 'chronicConditions':
+      return value ? '' : 'List your chronic conditions, or write “None”.';
+    default:
+      return '';
+  }
+};
+
+const validateSurvey = (data) => SURVEY_FIELDS.reduce((errors, name) => {
+  const message = validateSurveyField(name, data[name]);
+  return message ? { ...errors, [name]: message } : errors;
+}, {});
+
+const FieldError = ({ id, message }) => (message ? (
+  <p id={id} role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-rose-600">
+    <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+    <span>{message}</span>
+  </p>
+) : null);
+
+/* Browser history support: each "page" of the app is mirrored in the URL hash (#/appointments, #/chat, ...)
+   so the browser Back/Forward buttons move between pages. Hash routing needs no server configuration. */
+const PATIENT_TABS = ['overview', 'appointments', 'chat', 'history', 'booklet'];
+const DOCTOR_VIEWS = ['appointments', 'calendar', 'completed', 'chat'];
+const routeFromHash = () => window.location.hash.replace(/^#\/?/, '');
+
 export default function App() {
   /* ---------- STATE ---------- */
   const [specialties, setSpecialties] = useState([]);
@@ -233,7 +311,7 @@ export default function App() {
   const [pdfPreviewHtml, setPdfPreviewHtml] = useState(null);
   const [adminRefreshing, setAdminRefreshing] = useState(false);
 
-  const [authView, setAuthView] = useState('login');
+  const [authView, setAuthView] = useState(() => (routeFromHash() === 'register' ? 'register' : 'login'));
   const [authStep, setAuthStep] = useState('credentials');
   const [challengeId, setChallengeId] = useState('');
   const [pendingAuthUser, setPendingAuthUser] = useState(null);
@@ -246,7 +324,7 @@ export default function App() {
       return null;
     }
   });
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() => (PATIENT_TABS.includes(routeFromHash()) ? routeFromHash() : 'overview'));
   const [bookletSection, setBookletSection] = useState('profile');
   const [illnessSearch, setIllnessSearch] = useState('');
   const [illnessCategory, setIllnessCategory] = useState('all');
@@ -260,6 +338,14 @@ export default function App() {
   const [profileSurveyData, setProfileSurveyData] = useState({
     fullName: '', birthDate: '', insuranceType: '', bloodType: '', allergies: '', chronicConditions: '',
   });
+  const [surveyErrors, setSurveyErrors] = useState({});
+  const [surveySubmitError, setSurveySubmitError] = useState('');
+  const [surveySaving, setSurveySaving] = useState(false);
+
+  useEffect(() => {
+    setSurveyErrors({});
+    setSurveySubmitError('');
+  }, [profileSurveyOpen]);
 
   const [isSymptomCheckerOpen, setIsSymptomCheckerOpen] = useState(false);
   const [symptomStep, setSymptomStep] = useState(1);
@@ -290,13 +376,14 @@ export default function App() {
   const [selectedPatientProfile, setSelectedPatientProfile] = useState(null);
   const [selectedPatientBooklet, setSelectedPatientBooklet] = useState(null);
   const [recommendationDrafts, setRecommendationDrafts] = useState({});
-  const [doctorView, setDoctorView] = useState('appointments');
+  const [doctorView, setDoctorView] = useState(() => (DOCTOR_VIEWS.includes(routeFromHash()) ? routeFromHash() : 'appointments'));
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [calendarMode, setCalendarMode] = useState('month');
   const [selectedCalendarDate, setSelectedCalendarDate] = useState(() => new Date());
   const [completionFormData, setCompletionFormData] = useState({ diagnosis: '', diagnosisType: 'other', prescription: '', notes: '' });
 
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [notification, setNotification] = useState(null);
   const [formData, setFormData] = useState({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
   const [otp, setOtp] = useState('');
@@ -374,6 +461,65 @@ export default function App() {
 
   useEffect(() => { loadAppointments().catch(() => {}); }, [loadAppointments]);
 
+  /* ---------- BROWSER HISTORY (Back / Forward) ---------- */
+  const isAuthenticated = Boolean(currentUser);
+  const routeKey = !currentUser
+    ? (authStep === 'mfa' ? 'verify' : authView)
+    : currentUser.role === 'Doctor' ? doctorView
+    : currentUser.role === 'Patient' ? activeTab
+    : 'dashboard';
+  const lastRoute = useRef({ authenticated: null });
+
+  // App state -> URL. Moving between pages pushes a history entry; signing in/out only replaces the
+  // current one so Back never returns to the login or verification screen of a finished session.
+  useEffect(() => {
+    const hash = `#/${routeKey}`;
+    const sameSession = lastRoute.current.authenticated === isAuthenticated;
+    lastRoute.current = { authenticated: isAuthenticated };
+    if (window.location.hash === hash) return;
+    window.history[sameSession ? 'pushState' : 'replaceState'](null, '', hash);
+  }, [routeKey, isAuthenticated]);
+
+  // URL -> app state (browser Back / Forward buttons).
+  useEffect(() => {
+    const onPopState = () => {
+      const key = routeFromHash();
+      // Overlays are not pages: close them so they don't linger on top of the page we navigate to.
+      setIsBookingOpen(false);
+      setIsSymptomCheckerOpen(false);
+      setPdfPreviewHtml(null);
+      setSelectedPatientProfile(null);
+      setSelectedPatientBooklet(null);
+      setIsCompleteModalOpen(false);
+      setReviewAppointment(null);
+
+      let handled = false;
+      if (!currentUser) {
+        if (key === 'login' || key === 'register') {
+          setAuthView(key);
+          setAuthStep('credentials');
+          setChallengeId('');
+          setPendingAuthUser(null);
+          setOtp('');
+          handled = true;
+        } else if (key === 'verify' && challengeId) {
+          setAuthStep('mfa');
+          handled = true;
+        }
+      } else if (currentUser.role === 'Doctor' && DOCTOR_VIEWS.includes(key)) {
+        setDoctorView(key);
+        handled = true;
+      } else if (currentUser.role === 'Patient' && PATIENT_TABS.includes(key)) {
+        setActiveTab(key);
+        handled = true;
+      }
+      // A URL that doesn't belong to the current session (e.g. #/login after signing in): keep the page shown.
+      if (!handled) window.history.replaceState(null, '', `#/${routeKey}`);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [currentUser, challengeId, routeKey]);
+
   useEffect(() => {
     if (bookingStep !== 3 || !selectedDoctor) {
       setScheduleSlots([]);
@@ -440,24 +586,89 @@ export default function App() {
 
   /* ---------- HANDLERS ---------- */
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
-  const handleProfileSurveyChange = (e) => setProfileSurveyData({ ...profileSurveyData, [e.target.name]: e.target.value });
+  const handleProfileSurveyChange = (e) => {
+    const input = e.target;
+    const { name } = input;
+    let { value } = input;
+    if (name === 'birthDate') {
+      const isDeleting = String(e.nativeEvent?.inputType || '').startsWith('delete');
+      const caret = input.selectionStart ?? value.length;
+      const digitsBeforeCaret = value.slice(0, caret).replace(/\D/g, '').length;
+      const typedAtEnd = caret >= value.length;
+      value = formatBirthDateInput(value, isDeleting);
+      if (!typedAtEnd) {
+        // Editing in the middle: put the caret back next to the same digit once the dots are re-inserted.
+        let seen = 0;
+        let position = 0;
+        while (position < value.length && seen < digitsBeforeCaret) {
+          if (/\d/.test(value[position])) seen += 1;
+          position += 1;
+        }
+        requestAnimationFrame(() => input.setSelectionRange(position, position));
+      }
+    }
+    setProfileSurveyData((prev) => ({ ...prev, [name]: value }));
+    setSurveySubmitError('');
+    // Once a field is flagged, re-check it on every keystroke so the message clears as soon as it is fixed.
+    setSurveyErrors((prev) => {
+      if (!prev[name]) return prev;
+      const message = validateSurveyField(name, value);
+      if (message) return { ...prev, [name]: message };
+      const { [name]: _removed, ...rest } = prev;
+      return rest;
+    });
+  };
+
+  // Check a field when the user leaves it, but only if they typed something (empty fields are reported on submit).
+  const handleProfileSurveyBlur = (e) => {
+    const { name, value } = e.target;
+    if (!String(value).trim()) return;
+    const message = validateSurveyField(name, value);
+    setSurveyErrors((prev) => {
+      if (message) return { ...prev, [name]: message };
+      if (!prev[name]) return prev;
+      const { [name]: _removed, ...rest } = prev;
+      return rest;
+    });
+  };
 
   const handleProfileSurveySubmit = async (e) => {
     e.preventDefault();
+    if (surveySaving) return;
+    const form = e.currentTarget;
+
+    const errors = validateSurvey(profileSurveyData);
+    const firstInvalid = SURVEY_FIELDS.find((name) => errors[name]);
+    setSurveyErrors(errors);
+    if (firstInvalid) {
+      setSurveySubmitError('');
+      form.elements[firstInvalid]?.focus();
+      return;
+    }
+
+    setSurveySaving(true);
+    setSurveySubmitError('');
     try {
-      const dateParts = profileSurveyData.birthDate.split('.');
-      const birthDate = dateParts.length === 3 ? `${dateParts[2]}-${dateParts[1]}-${dateParts[0]}` : profileSurveyData.birthDate;
+      const birthDate = parseSurveyBirthDate(profileSurveyData.birthDate).iso;
+      const payload = Object.fromEntries(
+        SURVEY_FIELDS.map((name) => [name, String(profileSurveyData[name]).trim()]),
+      );
       await api(`/patients/${currentUser.patient_id}/profile`, {
         method: 'PATCH',
-        body: JSON.stringify({ ...profileSurveyData, birthDate }),
+        body: JSON.stringify({ ...payload, birthDate }),
       });
       const updatedBooklet = await api(`/patient/booklet/${currentUser.patient_id}`, { silent: true });
       setBooklet(updatedBooklet || booklet);
-      setCurrentUser({ ...currentUser, fullName: profileSurveyData.fullName });
+      setCurrentUser({ ...currentUser, fullName: payload.fullName });
       setProfileSurveyOpen(false);
       setNotification('Your medical profile was saved successfully.');
       setTimeout(() => setNotification(null), 4000);
-    } catch (error) { setNotification(error.message); }
+    } catch (error) {
+      // The questionnaire screen has no toast, so show the server error inside the form.
+      setSurveySubmitError(error?.message || 'Your profile could not be saved. Please try again.');
+    } finally {
+      setSurveySaving(false);
+    }
   };
 
   const handleSubmitReview = async (event) => {
@@ -925,7 +1136,10 @@ const handleConfirmBooking = async () => {
                           <label className={labelClass}>Confirm password</label>
                           <div className="relative">
                             <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                            <input type="password" name="confirmPassword" required value={formData.confirmPassword} onChange={handleChange} placeholder="••••••••" className={`${inputClass} pl-10`} />
+                            <input type={showConfirmPassword ? 'text' : 'password'} name="confirmPassword" required value={formData.confirmPassword} onChange={handleChange} placeholder="••••••••" className={`${inputClass} pl-10 pr-10`} />
+                            <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)} aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'} aria-pressed={showConfirmPassword} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+                              {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
                           </div>
                         </div>
                       )}
@@ -962,6 +1176,12 @@ const handleConfirmBooking = async () => {
      ========================================================================= */
   if (currentUser.role === 'Patient' && profileSurveyOpen) {
     const surveyFilled = Object.values(profileSurveyData).filter((v) => String(v).trim()).length;
+    const invalidClass = 'aria-invalid:border-rose-400 aria-invalid:bg-rose-50/40 aria-invalid:hover:border-rose-400 aria-invalid:focus:border-rose-500 aria-invalid:focus:ring-rose-500/10';
+    const errorCount = Object.keys(surveyErrors).length;
+    const fieldA11y = (name) => ({
+      'aria-invalid': surveyErrors[name] ? 'true' : undefined,
+      'aria-describedby': surveyErrors[name] ? `survey-${name}-error` : undefined,
+    });
     return (
       <>
         <GlobalStyles />
@@ -989,7 +1209,13 @@ const handleConfirmBooking = async () => {
                 </div>
               </div>
 
-              <form onSubmit={handleProfileSurveySubmit} className="space-y-7 p-6 sm:p-9">
+              <form onSubmit={handleProfileSurveySubmit} noValidate className="space-y-7 p-6 sm:p-9">
+                {(surveySubmitError || errorCount > 0) && (
+                  <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{surveySubmitError || `Please fix the ${errorCount} highlighted ${errorCount === 1 ? 'field' : 'fields'} before saving.`}</span>
+                  </div>
+                )}
                 <fieldset className="space-y-5">
                   <legend className="flex w-full items-center gap-3 pb-1">
                     <span className="text-sm font-semibold text-slate-900">Identity</span>
@@ -998,15 +1224,18 @@ const handleConfirmBooking = async () => {
                   <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                     <div className="sm:col-span-2">
                       <label className={labelClass}>Full name</label>
-                      <input type="text" name="fullName" required value={profileSurveyData.fullName} onChange={handleProfileSurveyChange} className={inputClass} />
+                      <input type="text" name="fullName" required value={profileSurveyData.fullName} onChange={handleProfileSurveyChange} onBlur={handleProfileSurveyBlur} {...fieldA11y('fullName')} autoComplete="name" className={`${inputClass} ${invalidClass}`} />
+                      <FieldError id="survey-fullName-error" message={surveyErrors.fullName} />
                     </div>
                     <div>
                       <label className={labelClass}>Date of birth</label>
-                      <input type="text" name="birthDate" required value={profileSurveyData.birthDate} onChange={handleProfileSurveyChange} placeholder="DD.MM.YYYY" pattern="[0-9]{2}\.[0-9]{2}\.[0-9]{4}" inputMode="numeric" className={`${inputClass} tnum`} />
+                      <input type="text" name="birthDate" required value={profileSurveyData.birthDate} onChange={handleProfileSurveyChange} onBlur={handleProfileSurveyBlur} {...fieldA11y('birthDate')} placeholder="DD.MM.YYYY" maxLength={10} inputMode="numeric" autoComplete="off" className={`${inputClass} ${invalidClass} tnum`} />
+                      <FieldError id="survey-birthDate-error" message={surveyErrors.birthDate} />
                     </div>
                     <div>
                       <label className={labelClass}>Medical insurance</label>
-                      <input type="text" name="insuranceType" required value={profileSurveyData.insuranceType} onChange={handleProfileSurveyChange} className={inputClass} />
+                      <input type="text" name="insuranceType" required value={profileSurveyData.insuranceType} onChange={handleProfileSurveyChange} onBlur={handleProfileSurveyBlur} {...fieldA11y('insuranceType')} className={`${inputClass} ${invalidClass}`} />
+                      <FieldError id="survey-insuranceType-error" message={surveyErrors.insuranceType} />
                     </div>
                   </div>
                 </fieldset>
@@ -1019,23 +1248,26 @@ const handleConfirmBooking = async () => {
                   <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                     <div>
                       <label className={labelClass}>Blood type / Rh</label>
-                      <select name="bloodType" required value={profileSurveyData.bloodType} onChange={handleProfileSurveyChange} className={inputClass}>
+                      <select name="bloodType" required value={profileSurveyData.bloodType} onChange={handleProfileSurveyChange} onBlur={handleProfileSurveyBlur} {...fieldA11y('bloodType')} className={`${inputClass} ${invalidClass}`}>
                         <option value="">Select blood type</option>
-                        {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((type) => <option key={type} value={type}>{type}</option>)}
+                        {SURVEY_BLOOD_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
                       </select>
+                      <FieldError id="survey-bloodType-error" message={surveyErrors.bloodType} />
                     </div>
                     <div>
                       <label className={labelClass}>Known allergies & intolerances</label>
-                      <input type="text" name="allergies" required value={profileSurveyData.allergies} onChange={handleProfileSurveyChange} placeholder="Penicillin, pollen…" className={inputClass} />
+                      <input type="text" name="allergies" required value={profileSurveyData.allergies} onChange={handleProfileSurveyChange} onBlur={handleProfileSurveyBlur} {...fieldA11y('allergies')} placeholder="Penicillin, pollen…" className={`${inputClass} ${invalidClass}`} />
+                      <FieldError id="survey-allergies-error" message={surveyErrors.allergies} />
                     </div>
                     <div className="sm:col-span-2">
                       <label className={labelClass}>Chronic conditions</label>
-                      <textarea name="chronicConditions" required value={profileSurveyData.chronicConditions} onChange={handleProfileSurveyChange} rows={3} placeholder="List ongoing conditions, or write “None”." className={`${inputClass} resize-y`} />
+                      <textarea name="chronicConditions" required value={profileSurveyData.chronicConditions} onChange={handleProfileSurveyChange} onBlur={handleProfileSurveyBlur} {...fieldA11y('chronicConditions')} rows={3} placeholder="List ongoing conditions, or write “None”." className={`${inputClass} ${invalidClass} resize-y`} />
+                      <FieldError id="survey-chronicConditions-error" message={surveyErrors.chronicConditions} />
                     </div>
                   </div>
                 </fieldset>
 
-                <button type="submit" className={primaryButtonClass}>Save medical profile</button>
+                <button type="submit" disabled={surveySaving} className={`${primaryButtonClass} disabled:cursor-not-allowed disabled:opacity-60`}>{surveySaving ? 'Saving…' : 'Save medical profile'}</button>
               </form>
             </div>
           </div>
