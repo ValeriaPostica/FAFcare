@@ -12,7 +12,7 @@ import { getJwtSecret } from './src/config/security.js';
 import { listAccounts, loginStep1, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
 import { createDoctorReview, doctorReviews, doctors, schedules, specialties } from './src/controllers/catalogController.js';
 import { createAppointment, listAppointments, updateAppointment } from './src/controllers/appointmentController.js';
-import { createChatMessage, ensureChatSchema, getConversationMessages, openAppointmentConversation } from './src/controllers/chatController.js';
+import { createChatMessage, ensureChatSchema, getConversationMessages, getUnreadChatCounts, markConversationRead, openAppointmentConversation } from './src/controllers/chatController.js';
 import { auditLogs, booklet, createMedicalRecord, createPrescription, downloadBookletPdf, patientProfile, records, updateMedicalRecordRecommendations } from './src/controllers/medicalController.js';
 import { authenticate, requirePatientAccess, requireRole } from './src/middleware/auth.js';
 import {
@@ -145,6 +145,8 @@ app.post('/api/appointments', authenticate, requireRole('patient'), validateBody
 app.patch('/api/appointments/:id', authenticate, requireRole('doctor', 'patient', 'admin'), validateParams(appointmentIdParamsSchema), validateBody(appointmentUpdateSchema), updateAppointment);
 
 app.post('/api/chat/conversations', authenticate, requireRole('patient', 'doctor'), validateBody(chatConversationSchema), openAppointmentConversation);
+app.get('/api/chat/unread', authenticate, requireRole('patient', 'doctor'), getUnreadChatCounts);
+app.post('/api/chat/conversations/:id/read', authenticate, requireRole('patient', 'doctor'), validateParams(chatConversationParamsSchema), markConversationRead);
 app.get('/api/chat/messages/:id', authenticate, requireRole('patient', 'doctor'), validateParams(chatConversationParamsSchema), validateQuery(chatMessagesQuerySchema), getConversationMessages);
 app.post('/api/chat/messages', authenticate, requireRole('patient', 'doctor'), validateBody(chatMessageSchema), createChatMessage);
 

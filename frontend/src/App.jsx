@@ -58,6 +58,19 @@ const StarRating = ({ value = 0, onChange = null, size = 'md', showValue = false
   );
 };
 
+const ChatNotificationToast = ({ message, onDismiss }) => {
+  if (!message) return null;
+  return (
+    <div role="status" className="fixed right-4 top-20 z-50 flex max-w-sm items-start gap-3 rounded-xl border border-teal-200 bg-white p-4 text-sm text-slate-800 shadow-xl">
+      <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
+      <span className="flex-1">{message}</span>
+      <button type="button" onClick={onDismiss} className="text-slate-400 hover:text-slate-700" aria-label="Dismiss chat notification">
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
+};
+
 /* -------------------------------------------------------------------------
    Global styles
 ------------------------------------------------------------------------- */
@@ -304,6 +317,9 @@ export default function App() {
   const [specialties, setSpecialties] = useState([]);
   const [doctorsList, setDoctorsList] = useState([]);
   const [appointments, setAppointments] = useState([]);
+  const [chatUnreadCounts, setChatUnreadCounts] = useState({});
+  const [chatNotification, setChatNotification] = useState(null);
+  const chatUnreadCountsRef = useRef({});
   const [doctorReviews, setDoctorReviews] = useState({ rating_average: 0, rating_count: 0, reviews: [] });
   const [booklet, setBooklet] = useState(null);
   const [bookletLoading, setBookletLoading] = useState(false);
@@ -427,6 +443,66 @@ export default function App() {
       throw new Error(serverMessage);
     }
     return body;
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser || !['patient', 'doctor'].includes(currentUser.role?.toLowerCase())) {
+      chatUnreadCountsRef.current = {};
+      setChatUnreadCounts({});
+      return undefined;
+    }
+
+    let active = true;
+    let timer;
+    const refreshUnreadCounts = async () => {
+      try {
+        const rows = await api('/chat/unread');
+        if (!active) return;
+        const nextCounts = Object.fromEntries(
+          rows
+            .filter((row) => Number(row.unread_count) > 0)
+            .map((row) => [row.appointment_id, Number(row.unread_count)])
+        );
+        const previousCounts = chatUnreadCountsRef.current;
+        const newUnreadChats = Object.entries(nextCounts)
+          .filter(([appointmentId, count]) => count > (previousCounts[appointmentId] || 0));
+        const newUnreadMessages = newUnreadChats.reduce(
+          (total, [appointmentId, count]) => total + count - (previousCounts[appointmentId] || 0),
+          0
+        );
+
+        chatUnreadCountsRef.current = nextCounts;
+        setChatUnreadCounts(nextCounts);
+        if (newUnreadMessages > 0) {
+          setChatNotification(
+            `${newUnreadMessages} new message${newUnreadMessages === 1 ? '' : 's'} in ${newUnreadChats.length} chat${newUnreadChats.length === 1 ? '' : 's'}.`
+          );
+        }
+      } catch (error) {
+        if (active) setChatNotification(`Chat notifications unavailable: ${error.message}`);
+      } finally {
+        if (active) timer = setTimeout(refreshUnreadCounts, 3000);
+      }
+    };
+
+    refreshUnreadCounts();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [currentUser?.id, currentUser?.role, api]);
+
+  useEffect(() => {
+    if (!chatNotification) return undefined;
+    const timer = setTimeout(() => setChatNotification(null), 6000);
+    return () => clearTimeout(timer);
+  }, [chatNotification]);
+
+  const markChatAsReadInNavigation = useCallback((appointmentId) => {
+    const nextCounts = { ...chatUnreadCountsRef.current };
+    delete nextCounts[appointmentId];
+    chatUnreadCountsRef.current = nextCounts;
+    setChatUnreadCounts(nextCounts);
   }, []);
 
   const handleLogout = () => {
@@ -1736,11 +1812,58 @@ const handleConfirmBooking = async () => {
         ? `${calendarWeekDays[0].toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${calendarWeekDays[6].toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
         : selectedCalendarDate.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
+    if (doctorView === 'chat') {
+      return (
+        <>
+          <GlobalStyles />
+          <div className="relative flex h-dvh flex-col overflow-hidden fc-canvas antialiased">
+            <div className="fc-field" aria-hidden="true" />
+            <ChatNotificationToast message={chatNotification} onDismiss={() => setChatNotification(null)} />
+            <header className="relative z-30 shrink-0 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
+              <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
+                <div className="flex items-center gap-3">
+                  <div className="h-9 w-9 overflow-hidden rounded-xl fc-e1">
+                    <FafLogo className="h-full w-full" dark />
+                  </div>
+                  <div className="leading-tight">
+                    <span className="font-display block text-[15px] font-bold text-slate-900">FAF<span className="text-emerald-600">care</span></span>
+                    <span className="text-[11px] text-slate-500">Patient–doctor chat</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => setDoctorView('appointments')} className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">
+                    Dashboard
+                  </button>
+                  <div className="hidden text-right sm:block">
+                    <p className="text-sm font-semibold leading-tight text-slate-900">{currentUser.fullName}</p>
+                    <p className="text-[11px] leading-tight text-slate-500">{currentUser.specialty}</p>
+                  </div>
+                  <button onClick={handleLogout} className="rounded-lg p-2 text-slate-500 transition-all duration-200 ease-in-out hover:bg-rose-50 hover:text-rose-600" aria-label="Log out">
+                    <LogOut className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+            </header>
+            <main className="relative z-10 mx-auto min-h-0 w-full max-w-7xl flex-1 p-3 sm:p-5">
+              <ChatPanel
+                appointments={appointments}
+                currentUser={currentUser}
+                api={api}
+                unreadCounts={chatUnreadCounts}
+                onReadConversation={markChatAsReadInNavigation}
+              />
+            </main>
+          </div>
+        </>
+      );
+    }
+
     return (
       <>
         <GlobalStyles />
-        <div className="relative flex min-h-screen flex-col fc-canvas antialiased">
+        <div className={`relative flex flex-col fc-canvas antialiased ${activeTab === 'chat' ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
           <div className="fc-field" aria-hidden="true" />
+          <ChatNotificationToast message={chatNotification} onDismiss={() => setChatNotification(null)} />
           <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl">
             <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
               <div className="flex items-center gap-3">
@@ -1838,7 +1961,7 @@ const handleConfirmBooking = async () => {
                 <button onClick={() => setDoctorView('calendar')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all duration-200 ease-in-out ${doctorView === 'calendar' ? 'bg-teal-800 text-white fc-e1' : 'text-slate-600 hover:bg-slate-100'}`}><Calendar className="h-4 w-4" /> Calendar</button>
                 <button onClick={() => setDoctorView('appointments')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all duration-200 ease-in-out ${doctorView === 'appointments' ? 'bg-teal-800 text-white fc-e1' : 'text-slate-600 hover:bg-slate-100'}`}><Users className="h-4 w-4" /> Consultations</button>
                 <button onClick={() => setDoctorView('completed')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all duration-200 ease-in-out ${doctorView === 'completed' ? 'bg-teal-800 text-white fc-e1' : 'text-slate-600 hover:bg-slate-100'}`}><Check className="h-4 w-4" /> Completed</button>
-                <button onClick={() => setDoctorView('chat')} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all duration-200 ease-in-out ${doctorView === 'chat' ? 'bg-teal-800 text-white fc-e1' : 'text-slate-600 hover:bg-slate-100'}`}><MessageSquare className="h-4 w-4" /> Chat</button>
+                <button onClick={() => setDoctorView('chat')} className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold text-slate-600 transition-all duration-200 ease-in-out hover:bg-slate-100"><MessageSquare className="h-4 w-4" /> Chat {Object.keys(chatUnreadCounts).length > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">{Object.keys(chatUnreadCounts).length}</span>}</button>
               </div>
               <p className="tnum text-xs font-semibold text-slate-500">{doctorView === 'completed' ? completedDoctorAppointments.length : pendingDoctorAppointments.length} consultation(s)</p>
             </div>
@@ -1897,10 +2020,6 @@ const handleConfirmBooking = async () => {
                   </div>
                 )}
               </div>
-            )}
-
-            {doctorView === 'chat' && (
-              <ChatPanel appointments={appointments} currentUser={currentUser} api={api} />
             )}
 
             {doctorView === 'calendar' && (
@@ -2135,7 +2254,7 @@ const handleConfirmBooking = async () => {
   const patientNavItems = [
     { id: 'overview', label: 'Home', hint: 'Snapshot', icon: Activity, count: null },
     { id: 'appointments', label: 'Appointments', hint: 'Upcoming visits', icon: Calendar, count: upcomingAppointments.length },
-    { id: 'chat', label: 'Chat', hint: 'Patient messages', icon: MessageSquare, count: null },
+    { id: 'chat', label: 'Chat', hint: 'Patient messages', icon: MessageSquare, count: Object.keys(chatUnreadCounts).length },
     { id: 'history', label: 'Medical history', hint: 'Past consultations', icon: History, count: bookletRecords.length },
     { id: 'booklet', label: 'Medical booklet', hint: 'Health passport', icon: FileText, count: null },
   ];
@@ -2146,8 +2265,9 @@ const handleConfirmBooking = async () => {
       <GlobalStyles />
       <div className="relative flex min-h-screen flex-col fc-canvas antialiased">
         <div className="fc-field" aria-hidden="true" />
+        <ChatNotificationToast message={chatNotification} onDismiss={() => setChatNotification(null)} />
 
-        <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl">
+        <header className={`sticky top-0 z-30 shrink-0 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl ${activeTab === 'chat' ? 'relative' : ''}`}>
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
             <button
               type="button"
@@ -2190,7 +2310,8 @@ const handleConfirmBooking = async () => {
           </div>
         </header>
 
-        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:gap-8 lg:py-10">
+        <div className={`relative z-10 mx-auto flex w-full flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:gap-8 lg:py-10 ${activeTab === 'chat' ? 'h-[calc(100dvh-4rem)] min-h-0 max-w-none !px-3 !py-3 sm:!px-5 sm:!py-5' : 'max-w-7xl'}`}>
+          {activeTab !== 'chat' && (
           <aside className="w-full shrink-0 lg:w-[268px]">
             <div className="lg:sticky lg:top-24 lg:space-y-4">
               <nav className="fc-brand fc-weave rounded-2xl border border-teal-900/20 p-2.5 fc-e2">
@@ -2244,9 +2365,10 @@ const handleConfirmBooking = async () => {
               </p>
             </div>
           </aside>
+          )}
 
-          <main className="min-w-0 flex-1 space-y-6">
-            {notification && (
+          <main className={`min-w-0 flex-1 ${activeTab === 'chat' ? 'min-h-0' : 'space-y-6'}`}>
+            {activeTab !== 'chat' && notification && (
               <div className="fc-rise flex items-start gap-2.5 rounded-xl border border-emerald-200/70 bg-emerald-50/80 p-4 text-sm font-medium text-emerald-800 backdrop-blur-sm">
                 <CheckCircle2 className="mt-px h-4 w-4 shrink-0 text-emerald-600" />
                 <span className="leading-relaxed">{notification}</span>
@@ -2494,7 +2616,13 @@ const handleConfirmBooking = async () => {
             )}
 
             {activeTab === 'chat' && (
-              <ChatPanel appointments={appointments} currentUser={currentUser} api={api} />
+              <ChatPanel
+                appointments={appointments}
+                currentUser={currentUser}
+                api={api}
+                unreadCounts={chatUnreadCounts}
+                onReadConversation={markChatAsReadInNavigation}
+              />
             )}
 
             {activeTab === 'history' && (

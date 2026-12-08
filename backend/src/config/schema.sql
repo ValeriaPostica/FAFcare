@@ -132,6 +132,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS messages_idempotency_idx
 CREATE INDEX IF NOT EXISTS messages_conversation_created_idx
     ON messages (conversation_id, created_at, id);
 
+CREATE TABLE IF NOT EXISTS conversation_reads (
+    conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_read_at TIMESTAMP NOT NULL DEFAULT '-infinity',
+    PRIMARY KEY (conversation_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS medical_records (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     patient_id UUID REFERENCES patients(id),
