@@ -1,0 +1,22 @@
+{
+  "id": "4f8e598b-7049-49b5-877b-86db1d42ef13",
+  "name": "FAFcare Render Security Audit",
+  "values": [
+    { "key": "base_url", "value": "https://fafcare.onrender.com", "enabled": true },
+    { "key": "patient_email", "value": "", "enabled": true },
+    { "key": "patient_password", "value": "", "type": "secret", "enabled": true },
+    { "key": "start_patient_login", "value": "no", "enabled": true },
+    { "key": "patient_jwt", "value": "", "type": "secret", "enabled": true },
+    { "key": "patient_challenge_id", "value": "", "type": "secret", "enabled": true },
+    { "key": "patient_otp", "value": "", "type": "secret", "enabled": true },
+    { "key": "own_patient_id", "value": "", "enabled": true },
+    { "key": "other_patient_id", "value": "", "enabled": true },
+    { "key": "other_appointment_id", "value": "", "enabled": true },
+    { "key": "allow_test_appointment_update", "value": "no", "enabled": true },
+    { "key": "allow_otp_rate_test", "value": "no", "enabled": true },
+    { "key": "expired_jwt", "value": "", "type": "secret", "enabled": true },
+    { "key": "own_access_verified", "value": "", "enabled": true },
+    { "key": "verified_patient_jwt", "value": "", "type": "secret", "enabled": true }
+  ],
+  "_postman_variable_scope": "environment"
+}

@@ -1,0 +1,61 @@
+{
+  "target": "https://fafcare.onrender.com",
+  "timestamp": "2026-12-08T18:11:13.587Z",
+  "checks": [
+    {
+      "name": "API health",
+      "status": "PASS",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "X-Content-Type-Options",
+      "status": "PASS",
+      "detail": "nosniff"
+    },
+    {
+      "name": "Strict-Transport-Security",
+      "status": "PASS",
+      "detail": "max-age=31536000; includeSubDomains"
+    },
+    {
+      "name": "X-Frame-Options",
+      "status": "PASS",
+      "detail": "SAMEORIGIN"
+    },
+    {
+      "name": "Content-Security-Policy",
+      "status": "PASS",
+      "detail": "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests"
+    },
+    {
+      "name": "Missing JWT",
+      "status": "PASS",
+      "detail": "HTTP 401"
+    },
+    {
+      "name": "Invalid JWT",
+      "status": "PASS",
+      "detail": "HTTP 401"
+    },
+    {
+      "name": "Expired JWT",
+      "status": "SKIP",
+      "detail": "A genuinely expired, correctly signed token is required."
+    },
+    {
+      "name": "OTP rate limit",
+      "status": "FAIL",
+      "detail": "Statuses: 401, 401, 401, 401, 401, 401"
+    },
+    {
+      "name": "Patient IDOR",
+      "status": "SKIP",
+      "detail": "Requires a test patient JWT and two distinct, authorized fixture patient IDs."
+    },
+    {
+      "name": "Appointment IDOR",
+      "status": "SKIP",
+      "detail": "Requires a dedicated appointment fixture and an authorized test account; no live data was modified."
+    }
+  ]
+}

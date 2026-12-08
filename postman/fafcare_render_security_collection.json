@@ -1,0 +1,206 @@
+{
+  "info": {
+    "name": "FAFcare Render - Security checks",
+    "_postman_id": "03879cdd-2458-4dd3-856f-64bfaeb17ad0",
+    "description": "Run only authorized tests. Start with the Read-only checks folder. For patient IDOR, sign in with a dedicated test account, then run the control and cross-patient checks in order. The OTP folder temporarily rate-limits verification. The optional appointment IDOR check can change its dedicated fixture if authorization is broken and requires explicit opt-in.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "noauth" },
+  "item": [
+    {
+      "name": "1. Read-only checks",
+      "item": [
+        {
+          "name": "Health and security headers",
+          "request": { "method": "GET", "url": "{{base_url}}/api/health" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Health returns 200', () => pm.response.to.have.status(200));",
+            "pm.test('X-Content-Type-Options is nosniff', () => pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.equal('nosniff'));",
+            "pm.test('HSTS has a nonzero max-age', () => pm.expect(pm.response.headers.get('Strict-Transport-Security') || '').to.match(/max-age\\s*=\\s*[1-9]\\d*/i));",
+            "pm.test('X-Frame-Options is DENY or SAMEORIGIN', () => pm.expect(pm.response.headers.get('X-Frame-Options') || '').to.match(/^(DENY|SAMEORIGIN)$/i));",
+            "pm.test('Content-Security-Policy is present', () => pm.expect(pm.response.headers.get('Content-Security-Policy')).to.be.a('string').and.not.empty);"
+          ] } }]
+        },
+        {
+          "name": "Missing JWT is rejected",
+          "request": { "method": "GET", "url": "{{base_url}}/api/appointments" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Missing token returns 401', () => pm.response.to.have.status(401));"] } }]
+        },
+        {
+          "name": "Invalid JWT is rejected",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer not.a.valid-token" }], "url": "{{base_url}}/api/appointments" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid token returns 401', () => pm.response.to.have.status(401));"] } }]
+        }
+      ]
+    },
+    {
+      "name": "2. Optional expired JWT",
+      "description": "Set expired_jwt to a genuinely expired token signed by the Render deployment. A fabricated or incorrectly signed token cannot prove expiry enforcement.",
+      "item": [
+        {
+          "name": "Expired signed JWT is rejected",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{expired_jwt}}" }], "url": "{{base_url}}/api/appointments" },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["if (!pm.environment.get('expired_jwt')) { console.warn('Skipped: set expired_jwt first.'); pm.execution.skipRequest(); }"] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Expired signed token returns 401', () => pm.response.to.have.status(401));",
+              "pm.test('Server identifies token expiration', () => pm.expect(pm.response.json().error).to.equal('Authentication token expired'));"
+            ] } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Patient test-account login",
+      "description": "Set patient_email and patient_password locally. Set start_patient_login to yes and send Patient login on its own. The request resets the flag to no so later runs do not start another login. Enter the new code as patient_otp, then send Verify MFA. If login returns a token directly, skip Verify MFA.",
+      "item": [
+        {
+          "name": "Patient login",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{base_url}}/api/auth/login-step1", "body": { "mode": "raw", "raw": "{{login_body}}", "options": { "raw": { "language": "json" } } } },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "const email = pm.environment.get('patient_email'); const password = pm.environment.get('patient_password');",
+              "if (pm.environment.get('start_patient_login') !== 'yes') { console.info('Skipped: set start_patient_login to yes to start a new patient session.'); pm.execution.skipRequest(); }",
+              "else if (!email || !password) { console.warn('Skipped: set patient_email and patient_password first.'); pm.execution.skipRequest(); }",
+              "else { pm.environment.set('start_patient_login', 'no'); pm.environment.set('patient_otp', ''); pm.environment.unset('patient_jwt'); pm.environment.unset('patient_challenge_id'); pm.environment.unset('own_patient_id'); pm.environment.unset('own_access_verified'); pm.environment.unset('verified_patient_jwt'); pm.variables.set('login_body', JSON.stringify({ email: email.trim(), password })); }"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Login accepts test credentials', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const body = pm.response.json();",
+              "  pm.test('Login returns a patient session or MFA challenge', () => { pm.expect(body.user?.role).to.equal('Patient'); pm.expect(Boolean(body.token ? body.user?.patient_id : body.challengeId)).to.equal(true); });",
+              "  if (body.user && body.user.role === 'Patient') {",
+              "    if (body.token && body.user.patient_id) { pm.environment.set('patient_jwt', body.token); pm.environment.set('own_patient_id', body.user.patient_id); }",
+              "    else if (body.challengeId) pm.environment.set('patient_challenge_id', body.challengeId);",
+              "  }",
+              "}"
+            ] } }
+          ]
+        },
+        {
+          "name": "Verify MFA when required",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{base_url}}/api/auth/verify-mfa", "body": { "mode": "raw", "raw": "{{mfa_body}}", "options": { "raw": { "language": "json" } } } },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "const challengeId = pm.environment.get('patient_challenge_id'); const otp = String(pm.environment.get('patient_otp') || '').trim();",
+              "if (!challengeId || !/^\\d{6}$/.test(otp || '')) { console.warn('Skipped: a challenge and six-digit patient_otp are required.'); pm.execution.skipRequest(); }",
+              "else { pm.variables.set('mfa_body', JSON.stringify({ challengeId, otp })); pm.environment.set('patient_otp', ''); }"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('MFA returns 200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) { const body = pm.response.json(); pm.test('Response has a patient token and patient ID', () => { pm.expect(body.token).to.be.a('string').and.not.empty; pm.expect(body.user?.role).to.equal('Patient'); pm.expect(body.user?.patient_id).to.be.a('string').and.not.empty; }); if (body.token && body.user?.role === 'Patient' && body.user.patient_id) { pm.environment.set('patient_jwt', body.token); pm.environment.set('own_patient_id', body.user.patient_id); pm.environment.unset('patient_challenge_id'); } }"
+            ] } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Patient ownership - run in order",
+      "description": "Use a dedicated patient account and a distinct other_patient_id belonging to another dedicated test account. Run the own-patient control first; the cross-patient request skips unless the control succeeded.",
+      "item": [
+        {
+          "name": "Control - patient can read own profile",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{patient_jwt}}" }], "url": "{{base_url}}/api/patients/{{own_patient_id}}" },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "pm.environment.unset('own_access_verified'); pm.environment.unset('verified_patient_jwt');",
+              "const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+              "if (!pm.environment.get('patient_jwt') || !uuid.test(pm.environment.get('own_patient_id') || '')) { console.warn('Skipped: sign in with a patient test account first.'); pm.execution.skipRequest(); }"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('Own patient profile returns 200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) { pm.environment.set('own_access_verified', pm.environment.get('own_patient_id')); pm.environment.set('verified_patient_jwt', pm.environment.get('patient_jwt')); }"
+            ] } }
+          ]
+        },
+        {
+          "name": "Patient cannot read another patient profile",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{patient_jwt}}" }], "url": "{{base_url}}/api/patients/{{other_patient_id}}" },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "const own = pm.environment.get('own_patient_id') || ''; const other = pm.environment.get('other_patient_id') || ''; const token = pm.environment.get('patient_jwt') || '';",
+              "const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+              "if (!token || pm.environment.get('own_access_verified') !== own || pm.environment.get('verified_patient_jwt') !== token || !uuid.test(other) || own.toLowerCase() === other.toLowerCase()) { console.warn('Skipped: run the own-patient control and set a distinct test patient ID.'); pm.execution.skipRequest(); }"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Another patient profile returns 403', () => pm.response.to.have.status(403));"] } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Additional legacy security checks",
+      "description": "Run after the own-patient control. The SQL injection login check sends one invalid authentication request and consumes the login rate-limit bucket.",
+      "item": [
+        {
+          "name": "SQL injection in login is rejected",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{base_url}}/api/auth/login-step1", "body": { "mode": "raw", "raw": "{\"email\":\"' OR 1=1--\",\"password\":\"invalid\"}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid email is rejected with 400', () => pm.response.to.have.status(400));"] } }]
+        },
+        {
+          "name": "Patient cannot access admin accounts",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{patient_jwt}}" }], "url": "{{base_url}}/api/admin/accounts" },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["if (!pm.environment.get('patient_jwt') || pm.environment.get('verified_patient_jwt') !== pm.environment.get('patient_jwt') || pm.environment.get('own_access_verified') !== pm.environment.get('own_patient_id')) { console.warn('Skipped: run the own-patient control first.'); pm.execution.skipRequest(); }"] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Patient receives 403', () => pm.response.to.have.status(403));"] } }
+          ]
+        },
+        {
+          "name": "Invalid patient UUID is rejected",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{patient_jwt}}" }], "url": "{{base_url}}/api/patients/invalid-uuid/medical-records" },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["if (!pm.environment.get('patient_jwt') || pm.environment.get('verified_patient_jwt') !== pm.environment.get('patient_jwt') || pm.environment.get('own_access_verified') !== pm.environment.get('own_patient_id')) { console.warn('Skipped: run the own-patient control first.'); pm.execution.skipRequest(); }"] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid UUID returns 400', () => pm.response.to.have.status(400));"] } }
+          ]
+        },
+        {
+          "name": "SQL injection query parameter is rejected",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{patient_jwt}}" }], "url": "{{base_url}}/api/appointments?status=confirmed%27%20OR%20%271%27%3D%271" },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["if (!pm.environment.get('patient_jwt') || pm.environment.get('verified_patient_jwt') !== pm.environment.get('patient_jwt') || pm.environment.get('own_access_verified') !== pm.environment.get('own_patient_id')) { console.warn('Skipped: run the own-patient control first.'); pm.execution.skipRequest(); }"] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unknown query parameter returns 400', () => pm.response.to.have.status(400));"] } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Optional appointment ownership - dedicated fixture only",
+      "description": "This sends a cancellation request for another patient's appointment. If authorization fails, the appointment WILL be cancelled. Only use a dedicated disposable fixture and set allow_test_appointment_update to yes after running the own-profile control. Never use a real patient appointment.",
+      "item": [
+        {
+          "name": "Patient cannot cancel another patient's appointment",
+          "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{patient_jwt}}" }, { "key": "Content-Type", "value": "application/json" }], "url": "{{base_url}}/api/appointments/{{other_appointment_id}}", "body": { "mode": "raw", "raw": "{\"status\":\"cancelled\"}", "options": { "raw": { "language": "json" } } } },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "const own = pm.environment.get('own_patient_id') || ''; const token = pm.environment.get('patient_jwt') || ''; const appointment = pm.environment.get('other_appointment_id') || '';",
+              "const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+              "if (pm.environment.get('allow_test_appointment_update') !== 'yes' || !token || pm.environment.get('own_access_verified') !== own || pm.environment.get('verified_patient_jwt') !== token || !uuid.test(appointment)) { console.warn('Skipped: explicit opt-in, a verified patient session, and a disposable appointment fixture are required.'); pm.execution.skipRequest(); }"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Another patient appointment returns 403', () => pm.response.to.have.status(403));"] } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. OTP rate limit - run separately",
+      "description": "Optional. Set allow_otp_rate_test to yes and run this folder in the Collection Runner. It sends up to six invalid MFA requests and passes as soon as the server returns 429. A 429 before attempt six confirms the limiter is active but does not establish its exact threshold. These requests can temporarily rate-limit other users sharing your IP.",
+      "item": [
+        {
+          "name": "OTP attempts 1-6 (run in Collection Runner)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{base_url}}/api/auth/verify-mfa", "body": { "mode": "raw", "raw": "{\"challengeId\":\"audit-invalid-challenge-000000000000000000000\",\"otp\":\"000000\"}", "options": { "raw": { "language": "json" } } } },
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "if (pm.environment.get('allow_otp_rate_test') !== 'yes') { pm.collectionVariables.unset('otp_attempt'); console.warn('Skipped: set allow_otp_rate_test to yes only when authorized.'); pm.execution.skipRequest(); }"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "const attempt = Number(pm.collectionVariables.get('otp_attempt') || 0) + 1;",
+              "pm.test('OTP attempt ' + attempt + ' returns 401 or 429', () => pm.expect(pm.response.code).to.be.oneOf([401, 429]));",
+              "if (pm.response.code === 429) { pm.test('MFA verification rate limit triggered by attempt ' + attempt, () => pm.expect(pm.response.code).to.equal(429)); pm.collectionVariables.unset('otp_attempt'); pm.execution.setNextRequest(null); }",
+              "else if (attempt < 6 && pm.response.code === 401) { pm.collectionVariables.set('otp_attempt', attempt); pm.execution.setNextRequest('OTP attempts 1-6 (run in Collection Runner)'); }",
+              "else { pm.test('MFA verification rate limit triggers within six attempts', () => pm.expect(pm.response.code).to.equal(429)); pm.collectionVariables.unset('otp_attempt'); pm.execution.setNextRequest(null); }"
+            ] } }
+          ]
+        }
+      ]
+    }
+  ]
+}

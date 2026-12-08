@@ -378,3 +378,75 @@ Native PostgreSQL: 5432
 ```
 
 In Docker, PostgreSQL and the backend use internal container ports `5432` and `5000`; only Nginx is published to the host.
+
+## 11. Authorized live API security checks
+
+### Postman
+
+Import `postman/fafcare_render_security_collection.json` and
+`postman/fafcare_render_environment.json`, then select **FAFcare Render Security Audit**.
+Run only the **Read-only checks** folder first. For patient ownership tests, enter the dedicated
+test patient's email and password as local Postman environment values, set `start_patient_login`
+to `yes`, send **Patient login**,
+and, if required, enter the emailed code as `patient_otp` and run **Verify MFA when required**.
+Set `other_patient_id` to a different dedicated test patient's ID, then run the two patient
+ownership requests in order. To test expiration, set `expired_jwt` to a genuinely expired token
+signed by the deployment. Missing prerequisites cause those optional requests to be skipped.
+The runner may show a skipped request without a response; that does not mean `base_url` was
+lost. Check the Postman Console for the specific missing prerequisite. The first three requests
+and the optional requests all use the same `base_url` environment variable. When email MFA is
+required, send **Patient login** on its own. It clears any previously entered code and resets
+`start_patient_login` to `no`. Enter the new
+email code in `patient_otp`, then send **Verify MFA when required** within five minutes without
+running login again. After verification, leave `start_patient_login` set to `no` so the runner
+reuses the verified session for the ownership checks.
+
+For missing MFA emails on Render, check the recipient's spam folder and the mail provider's
+delivery logs. If using Brevo, configure `BREVO_API_KEY` and set `SMTP_FROM` to a verified sender
+on the Render backend. Otherwise configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`,
+`SMTP_PASSWORD`, and `SMTP_FROM` there (`SMTP_PASS` is also supported for existing setups).
+
+The **Additional legacy security checks** folder includes input-validation and patient/admin
+authorization checks. Its authenticated checks require the own-patient control to succeed.
+The original collection's successful booking and medical-record creation tests are deliberately
+excluded from the live collection; they modify data.
+
+The optional appointment ownership request sends a cancellation. It can modify the appointment if
+authorization is broken: only use an explicitly authorized disposable fixture, set its ID as
+`other_appointment_id`, and set `allow_test_appointment_update` to `yes`. Leave it `no` otherwise.
+Set `allow_otp_rate_test` to `yes` and run the OTP folder separately in Postman's Collection Runner.
+It sends up to six invalid requests and can temporarily block others sharing the same rate-limit
+bucket. The check passes if `429` occurs on any attempt; an early 429 confirms limiting is active,
+but does not establish the exact threshold. If all six responses are 401, the check fails because
+the limiter did not trigger within the expected window. If you stop the runner early, clear the
+collection variable `otp_attempt` before retrying.
+Do not share or commit tokens, credentials, OTPs, or unsanitized Postman exports.
+
+### Node and ZAP
+
+Run these checks only against a deployment you are authorized to test. The audit sends up to six
+invalid OTP verification requests, which may temporarily rate-limit other users sharing your IP.
+The JSON report in `reports` contains statuses and headers, not tokens or patient identifiers.
+
+```powershell
+$env:AUDIT_BASE_URL = 'https://your-backend.onrender.com'
+node .\scripts\live-api-audit.mjs
+```
+
+For a patient ownership check, set `AUDIT_PATIENT_JWT`, `AUDIT_OWN_PATIENT_ID`, and
+`AUDIT_OTHER_PATIENT_ID` in the terminal to values from dedicated test accounts. For the expiration
+check, set `AUDIT_EXPIRED_JWT` to a genuinely expired token signed by the deployment. Never commit
+these values. Without them, the checks are marked skipped. Appointment ownership testing also
+requires dedicated fixtures and is not performed by this script.
+
+To run the passive ZAP baseline and generate timestamped HTML, JSON, and PDF reports without
+overwriting prior results, start Docker Desktop and run:
+
+```powershell
+.\scripts\zap-render-scan.ps1
+```
+
+ZAP baseline uses passive scanning and a spider, but still makes requests to the live service.
+The script requires the ZAP and Pandoc Docker images, preserves ZAP's exit code (2 indicates
+warnings), and does not suppress alerts from the old local scan. Use `-Target` to select another
+authorized HTTPS origin. Review the reports before sharing them.
