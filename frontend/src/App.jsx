@@ -1041,8 +1041,8 @@ const handleConfirmBooking = async () => {
     return bookletHtml;
   };
 
-  const downloadMedicalBookletPdf = async () => {
-    const patientId = currentUser?.patient_id;
+  const downloadMedicalBookletPdf = async (targetPatientId) => {
+    const patientId = typeof targetPatientId === 'string' ? targetPatientId : currentUser?.patient_id;
     const token = localStorage.getItem('accessToken');
     if (!patientId || !token) {
       setNotification('Unable to download the medical booklet: authentication is required.');
@@ -2135,14 +2135,19 @@ const handleConfirmBooking = async () => {
                     <h3 className="font-display font-bold text-lg">Patient medical card</h3>
                     <p className="text-xs text-emerald-100/70">Read-only medical record with editable recommendations</p>
                   </div>
-                  <button onClick={() => { setSelectedPatientProfile(null); setSelectedPatientBooklet(null); setRecommendationDrafts({}); }} className="rounded-lg p-1.5 text-emerald-100 hover:bg-white/10 hover:text-white">
-                    <X className="w-5 h-5" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => downloadMedicalBookletPdf(selectedPatientProfile.id)} disabled={!selectedPatientProfile.id} title="Download medical booklet PDF" aria-label="Download medical booklet PDF" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-emerald-50 backdrop-blur-md transition-all duration-200 ease-in-out hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50">
+                      <Download className="h-4 w-4" /> Download PDF
+                    </button>
+                    <button onClick={() => { setSelectedPatientProfile(null); setSelectedPatientBooklet(null); setRecommendationDrafts({}); }} className="rounded-lg p-1.5 text-emerald-100 hover:bg-white/10 hover:text-white">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="p-6 space-y-6">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                     <div><p className={microLabel}>Full name</p><p className="mt-1 font-semibold text-slate-800">{selectedPatientProfile.full_name}</p></div>
-                    <div><p className={microLabel}>Date of birth</p><p className="mt-1 font-semibold text-slate-800">{selectedPatientProfile.birth_date || 'Not recorded'}</p></div>
+                    <div><p className={microLabel}>Date of birth</p><p className="mt-1 font-semibold text-slate-800">{formatDate(selectedPatientProfile.birth_date)}</p></div>
                     <div><p className={microLabel}>Gender</p><p className="mt-1 font-semibold text-slate-800">{selectedPatientProfile.gender || 'Not recorded'}</p></div>
                     <div><p className={microLabel}>Insurance</p><p className="mt-1 font-semibold text-slate-800">{selectedPatientProfile.insurance_type || 'Not recorded'}</p></div>
                     <div><p className={microLabel}>Blood type</p><p className="mt-1 font-semibold text-slate-800">{selectedPatientProfile.blood_type || 'Not recorded'}</p></div>
@@ -2702,7 +2707,7 @@ const handleConfirmBooking = async () => {
                           <h2 className="font-display mt-2 text-3xl font-bold sm:text-4xl">Individual medical booklet</h2>
                         </div>
                         <div className="no-print flex flex-wrap gap-2">
-                          <button type="button" onClick={downloadMedicalBookletPdf} title="Download medical booklet PDF" aria-label="Download medical booklet PDF" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-emerald-50 backdrop-blur-md transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:bg-white/20 active:translate-y-0">
+                          <button type="button" onClick={() => downloadMedicalBookletPdf()} title="Download medical booklet PDF" aria-label="Download medical booklet PDF" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-emerald-50 backdrop-blur-md transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:bg-white/20 active:translate-y-0">
                             <Download className="h-4 w-4" /> Download PDF
                           </button>
                           <button type="button" onClick={() => openMedicalBookletPdf(true)} title="Print medical booklet" aria-label="Print medical booklet" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-emerald-50 backdrop-blur-md transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:bg-white/20 active:translate-y-0">
