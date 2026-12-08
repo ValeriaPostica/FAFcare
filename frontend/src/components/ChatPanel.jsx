@@ -16,7 +16,7 @@ const formatMessageTime = (date) => new Date(date).toLocaleString([], {
   minute: '2-digit',
 });
 
-export default function ChatPanel({ appointments, currentUser, api }) {
+export default function ChatPanel({ appointments, currentUser, api, unreadCounts = {}, onReadConversation }) {
   const [activeConversation, setActiveConversation] = useState(null);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
@@ -31,6 +31,7 @@ export default function ChatPanel({ appointments, currentUser, api }) {
   const messagesRef = useRef(messages);
   const lastScrolledMessageId = useRef(null);
   const retryMessageRef = useRef(retryMessage);
+  const needsMarkReadRef = useRef(false);
   messagesRef.current = messages;
   retryMessageRef.current = retryMessage;
 
@@ -81,13 +82,25 @@ export default function ChatPanel({ appointments, currentUser, api }) {
         const incoming = await api(`/chat/messages/${activeConversation.id}${cursor}`);
         if (!active) return;
         setMessages((current) => mergeMessages(current, incoming));
+        setError(null);
+        if (initial || incoming.some((message) => message.sender_id !== currentUser.id)) {
+          needsMarkReadRef.current = true;
+        }
+        if (needsMarkReadRef.current) {
+          try {
+            await api(`/chat/conversations/${activeConversation.id}/read`, { method: 'POST' });
+            onReadConversation(activeConversation.appointment.id);
+            needsMarkReadRef.current = false;
+          } catch (readError) {
+            if (active) setError(`Unread status could not be updated: ${readError.message}`);
+          }
+        }
         if (retryMessageRef.current && incoming.some((message) => message.client_message_id === retryMessageRef.current.client_message_id)) {
           sessionStorage.removeItem(`chat-pending:${activeConversation.id}`);
           setRetryMessage(null);
           setDraft('');
         }
         if (initial) setHasOlderMessages(incoming.length === 100);
-        setError(null);
       } catch (requestError) {
         if (active) setError(`Messages could not be loaded: ${requestError.message}`);
       } finally {
@@ -103,7 +116,7 @@ export default function ChatPanel({ appointments, currentUser, api }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [activeConversation?.id, api]);
+  }, [activeConversation?.id, api, currentUser.id, onReadConversation]);
 
   useEffect(() => {
     lastScrolledMessageId.current = null;
@@ -166,7 +179,7 @@ export default function ChatPanel({ appointments, currentUser, api }) {
   };
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
       <div className="border-b border-slate-200/70 bg-emerald-50/40 px-5 py-4">
         <div className="flex items-center gap-3">
           <div className="rounded-xl bg-teal-50 p-2.5 text-teal-700 ring-1 ring-inset ring-teal-100">
@@ -174,17 +187,16 @@ export default function ChatPanel({ appointments, currentUser, api }) {
           </div>
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Patient–doctor chat</h2>
-            <p className="mt-0.5 text-xs text-slate-500">Messages sync automatically every 1.5 seconds.</p>
           </div>
         </div>
       </div>
 
-      <div className="grid min-h-[32rem] md:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className={`${activeConversation ? 'hidden md:block' : ''} border-b border-slate-200 md:border-b-0 md:border-r`}>
+      <div className="grid min-h-0 flex-1 md:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className={`${activeConversation ? 'hidden md:flex' : 'flex'} min-h-0 flex-col border-b border-slate-200 md:border-b-0 md:border-r`}>
           <div className="border-b border-slate-100 px-4 py-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Appointments</h3>
           </div>
-          <div className="max-h-[32rem] overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {chatAppointments.length === 0 ? (
               <p className="p-4 text-sm text-slate-500">Chat becomes available after an appointment is booked.</p>
             ) : chatAppointments.map((appointment) => {
@@ -198,7 +210,14 @@ export default function ChatPanel({ appointments, currentUser, api }) {
                   onClick={() => openChat(appointment)}
                   className={`w-full border-b border-slate-100 px-4 py-3 text-left transition-colors hover:bg-emerald-50/60 disabled:opacity-60 ${selected ? 'bg-emerald-50' : ''}`}
                 >
-                  <span className="block truncate text-sm font-semibold text-slate-800">{participantName}</span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="block truncate text-sm font-semibold text-slate-800">{participantName}</span>
+                    {unreadCounts[appointment.id] > 0 && (
+                      <span aria-label={`${unreadCounts[appointment.id]} unread messages`} className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                        {unreadCounts[appointment.id]}
+                      </span>
+                    )}
+                  </span>
                   <span className="mt-1 block text-xs text-slate-500">{appointment.date} · {appointment.time}</span>
                   {openingAppointmentId === appointment.id && <span className="mt-1 block text-xs text-teal-700">Opening chat…</span>}
                 </button>
@@ -207,7 +226,7 @@ export default function ChatPanel({ appointments, currentUser, api }) {
           </div>
         </aside>
 
-        <div className={`${activeConversation ? '' : 'hidden md:flex'} min-w-0 flex-col`}>
+        <div className={`${activeConversation ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col`}>
           {activeConversation ? (
             <>
               <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
@@ -220,7 +239,7 @@ export default function ChatPanel({ appointments, currentUser, api }) {
                 </div>
               </div>
 
-              <div ref={messageListRef} className="flex-1 space-y-3 overflow-y-auto bg-slate-50/60 p-4">
+              <div ref={messageListRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-slate-50/60 p-4">
                 {hasOlderMessages && (
                   <div className="text-center">
                     <button type="button" disabled={loadingOlder} onClick={loadOlderMessages} className="text-xs font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50">

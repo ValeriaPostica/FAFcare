@@ -12,6 +12,12 @@ export async function ensureChatSchema() {
       WHERE client_message_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS messages_conversation_created_idx
       ON messages (conversation_id, created_at, id);
+    CREATE TABLE IF NOT EXISTS conversation_reads (
+      conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      last_read_at TIMESTAMP NOT NULL DEFAULT '-infinity',
+      PRIMARY KEY (conversation_id, user_id)
+    );
   `);
 }
 
@@ -62,6 +68,60 @@ export async function openAppointmentConversation(req, res, next) {
     `, [appointment.id])).rows[0];
 
     res.status(inserted[0] ? 201 : 200).json(conversation);
+  } catch (error) { next(error); }
+}
+
+export async function getUnreadChatCounts(req, res, next) {
+  try {
+    const role = req.user.role.toLowerCase();
+    const participant = role === 'patient'
+      ? { column: 'c.patient_id', id: req.user.patientId }
+      : role === 'doctor'
+        ? { column: 'c.doctor_id', id: req.user.doctorId }
+        : null;
+
+    if (!participant?.id) {
+      return res.status(403).json({ error: 'Chat access is unavailable for this account' });
+    }
+
+    const { rows } = await query(`
+      SELECT c.appointment_id,
+             COUNT(m.id) FILTER (
+               WHERE m.sender_id <> $2
+                 AND m.created_at > COALESCE(cr.last_read_at, '-infinity'::timestamp)
+             )::int AS unread_count
+      FROM conversations c
+      JOIN appointments a ON a.id = c.appointment_id
+      LEFT JOIN conversation_reads cr
+        ON cr.conversation_id = c.id AND cr.user_id = $2
+      LEFT JOIN messages m ON m.conversation_id = c.id
+      WHERE ${participant.column} = $1
+        AND a.status IS DISTINCT FROM 'cancelled'
+      GROUP BY c.id, c.appointment_id
+    `, [participant.id, req.user.userId]);
+
+    res.json(rows);
+  } catch (error) { next(error); }
+}
+
+export async function markConversationRead(req, res, next) {
+  try {
+    const conversation = await findAccessibleConversation(req.params.id, req.user);
+    if (!conversation) {
+      return res.status(404).json({ error: 'Conversation not found' });
+    }
+
+    await query(`
+      INSERT INTO conversation_reads (conversation_id, user_id, last_read_at)
+      VALUES ($1, $2, CURRENT_TIMESTAMP)
+      ON CONFLICT (conversation_id, user_id)
+      DO UPDATE SET last_read_at = GREATEST(
+        conversation_reads.last_read_at,
+        EXCLUDED.last_read_at
+      )
+    `, [conversation.id, req.user.userId]);
+
+    res.json({ conversation_id: conversation.id, read: true });
   } catch (error) { next(error); }
 }
 
