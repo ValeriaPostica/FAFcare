@@ -342,6 +342,11 @@ export default function App() {
   const [surveySubmitError, setSurveySubmitError] = useState('');
   const [surveySaving, setSurveySaving] = useState(false);
 
+  useEffect(() => {
+    setSurveyErrors({});
+    setSurveySubmitError('');
+  }, [profileSurveyOpen]);
+
   const [isSymptomCheckerOpen, setIsSymptomCheckerOpen] = useState(false);
   const [symptomStep, setSymptomStep] = useState(1);
   const [selectedSymptom, setSelectedSymptom] = useState(null);
@@ -605,7 +610,13 @@ export default function App() {
     setProfileSurveyData((prev) => ({ ...prev, [name]: value }));
     setSurveySubmitError('');
     // Once a field is flagged, re-check it on every keystroke so the message clears as soon as it is fixed.
-    setSurveyErrors((prev) => (prev[name] ? { ...prev, [name]: validateSurveyField(name, value) } : prev));
+    setSurveyErrors((prev) => {
+      if (!prev[name]) return prev;
+      const message = validateSurveyField(name, value);
+      if (message) return { ...prev, [name]: message };
+      const { [name]: _removed, ...rest } = prev;
+      return rest;
+    });
   };
 
   // Check a field when the user leaves it, but only if they typed something (empty fields are reported on submit).
