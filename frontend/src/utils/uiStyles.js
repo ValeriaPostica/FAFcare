@@ -1,0 +1,7 @@
+export const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] outline-none transition-all duration-200 ease-in-out hover:border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10';
+export const labelClass = 'mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500';
+export const primaryButtonClass = 'group inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.08),0_10px_22px_-12px_rgba(5,150,105,0.9)] ring-1 ring-inset ring-white/20 transition-all duration-200 ease-in-out hover:from-emerald-500 hover:to-emerald-700 hover:shadow-[0_2px_4px_rgba(15,23,42,0.1),0_16px_30px_-14px_rgba(5,150,105,0.95)] active:scale-[0.99]';
+export const ghostButtonClass = 'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 fc-e1 transition-all duration-200 ease-in-out hover:border-slate-300 hover:bg-slate-50 active:scale-[0.99]';
+export const surfaceClass = 'rounded-2xl border border-slate-200/70 bg-white fc-e2';
+export const badgeClass = 'inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700';
+export const microLabel = 'text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400';
