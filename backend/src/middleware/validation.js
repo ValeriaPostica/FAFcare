@@ -106,10 +106,13 @@ export const prescriptionSchema = z.object({
   duration_days: z.coerce.number().int().positive().max(3650).optional(),
 }).strict();
 
-export const validateBody = (schema) => (req, res, next) => {
+export const validateBody = (schema, { invalidMessage = 'Invalid request body', includeDetails = true } = {}) => (req, res, next) => {
   const result = schema.safeParse(req.body);
   if (!result.success) {
-    return res.status(400).json({ error: 'Invalid request body', details: result.error.issues });
+    return res.status(400).json({
+      error: invalidMessage,
+      ...(includeDetails ? { details: result.error.issues } : {}),
+    });
   }
   req.body = result.data;
   next();

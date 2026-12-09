@@ -1,15 +1,7 @@
 import { AlertCircle, MessageSquare, X } from 'lucide-react';
 
-export const FafLogo = ({ className = 'h-9 w-9', dark = true }) => (
-  <svg viewBox="0 0 200 200" className={className} aria-hidden="true" role="img" preserveAspectRatio="xMidYMid meet">
-    {dark && <rect width="200" height="200" fill="#1a1a1a" />}
-    <path d="M32 72 h40 v13 h-26 v20 h22 v13 h-22 v40 h-14 z" fill="#ffffff" />
-    <path d="M78 72 h20 l28 84 h-15 l-6 -20 h-30 l-6 20 h-15 z M92 84 l-10 34 h20 z" fill="#ffffff" />
-    <path d="M64 122 L108 90 L135 90 L91 122 Z" fill="#ff7a00" />
-    <path d="M68 138 L112 106 L135 106 L91 138 Z" fill="#ff9a1f" />
-    <path d="M72 150 L116 118 L135 118 L91 150 Z" fill="#ff7a00" />
-    <path d="M138 72 h40 v13 h-26 v20 h22 v13 h-22 v40 h-14 z" fill="#ffffff" />
-  </svg>
+export const FafLogo = ({ className = 'h-9 w-9' }) => (
+  <img src="/logo.png" alt="FAFcare" className={`${className} rounded-[inherit] object-cover`} />
 );
 
 /* -------------------------------------------------------------------------
