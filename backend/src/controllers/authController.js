@@ -124,7 +124,7 @@ export async function loginStep1(req, res, next) {
     const { email, password } = req.body;
 
     if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+      return res.status(400).json({ error: 'Email or password is invalid' });
     }
 
     // Parameterized Query to prevent SQL Injection
@@ -142,7 +142,7 @@ export async function loginStep1(req, res, next) {
 
     // Generic error message to prevent User Enumeration attacks
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Email or password is invalid' });
     }
 
     const userData = publicUser(user);

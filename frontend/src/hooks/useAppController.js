@@ -6,6 +6,8 @@ import { formatBirthDateInput, normalizeTime, parseSurveyBirthDate, todayDateInp
 const PATIENT_TABS = ['overview', 'appointments', 'chat', 'history', 'booklet'];
 const DOCTOR_VIEWS = ['appointments', 'calendar', 'completed', 'chat'];
 const routeFromHash = () => window.location.hash.replace(/^#\/?/, '');
+const EMPTY_AUTH_FORM = { fullName: '', email: '', phone: '', password: '', confirmPassword: '' };
+const EMPTY_PROFILE_SURVEY = { fullName: '', birthDate: '', insuranceType: '', bloodType: '', allergies: '', chronicConditions: '' };
 
 export default function useAppController() {
   /* ---------- STATE ---------- */
@@ -96,17 +98,71 @@ export default function useAppController() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [notification, setNotification] = useState(null);
-  const [formData, setFormData] = useState({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
+  const [formData, setFormData] = useState(EMPTY_AUTH_FORM);
   const [otp, setOtp] = useState('');
 
   const availableTimeSlots = scheduleSlots.filter((slot) => String(slot.date).slice(0, 10) === selectedDate);
+
+  const clearAuthForm = useCallback(() => {
+    setFormData(EMPTY_AUTH_FORM);
+    setOtp('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    setNotification(null);
+  }, []);
+
+  const resetAuthFlow = useCallback(() => {
+    clearAuthForm();
+    setAuthStep('credentials');
+    setChallengeId('');
+    setPendingAuthUser(null);
+  }, [clearAuthForm]);
+
+  const resetTransientForms = useCallback(() => {
+    resetAuthFlow();
+    setProfileSurveyOpen(false);
+    setProfileSurveyData(EMPTY_PROFILE_SURVEY);
+    setSurveyErrors({});
+    setSurveySubmitError('');
+    setReviewAppointment(null);
+    setReviewRating(5);
+    setReviewComment('');
+    setCompletionFormData({ diagnosis: '', diagnosisType: 'other', prescription: '', notes: '' });
+    setRecommendationDrafts({});
+    setIllnessSearch('');
+    setIllnessCategory('all');
+    setIllnessDoctor('all');
+    setIllnessYear('all');
+    setIsBookingOpen(false);
+    setBookingStep(1);
+    setSelectedSpec(null);
+    setSelectedDoctor(null);
+    setSelectedDate(todayDateInputValue());
+    setSelectedScheduleSlotId(null);
+    setScheduleSlots([]);
+    setBookingError(null);
+    setIsSymptomCheckerOpen(false);
+    setSymptomStep(1);
+    setSelectedSymptom(null);
+    setSymptomDuration('1-3 days');
+    setSymptomIntensity(5);
+    setIsCompleteModalOpen(false);
+    setSelectedAppointmentToComplete(null);
+    setSelectedPatientProfile(null);
+    setSelectedPatientBooklet(null);
+    setPdfPreviewHtml(null);
+    setChatNotification(null);
+    chatUnreadCountsRef.current = {};
+    setChatUnreadCounts({});
+  }, [resetAuthFlow]);
 
   /* ---------- API ---------- */
   const api = useMemo(() => createApi(() => {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('currentUser');
+    resetTransientForms();
     setCurrentUser(null);
-  }), []);
+  }), [resetTransientForms]);
 
   useEffect(() => {
     if (!currentUser || !['patient', 'doctor'].includes(currentUser.role?.toLowerCase())) {
@@ -171,6 +227,8 @@ export default function useAppController() {
   const handleLogout = () => {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('currentUser');
+    resetTransientForms();
+    setAuthView('login');
     setCurrentUser(null);
   };
 
@@ -236,12 +294,12 @@ export default function useAppController() {
       if (!currentUser) {
         if (key === 'login' || key === 'register') {
           setAuthView(key);
-          setAuthStep('credentials');
-          setChallengeId('');
-          setPendingAuthUser(null);
-          setOtp('');
+          resetAuthFlow();
+          setSurveyErrors({});
+          setSurveySubmitError('');
           handled = true;
         } else if (key === 'verify' && challengeId) {
+          clearAuthForm();
           setAuthStep('mfa');
           handled = true;
         }
@@ -257,7 +315,7 @@ export default function useAppController() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [currentUser, challengeId, routeKey]);
+  }, [currentUser, challengeId, routeKey, resetAuthFlow, clearAuthForm]);
 
   useEffect(() => {
     if (bookingStep !== 3 || !selectedDoctor) {
@@ -326,14 +384,9 @@ export default function useAppController() {
   /* ---------- HANDLERS ---------- */
   const handleAuthViewSwitch = (view) => {
     setAuthView(view);
-    setAuthStep('credentials');
-    setChallengeId('');
-    setPendingAuthUser(null);
-    setOtp('');
-    setFormData({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
-    setShowPassword(false);
-    setShowConfirmPassword(false);
-    setNotification(null);
+    resetAuthFlow();
+    setSurveyErrors({});
+    setSurveySubmitError('');
   };
 
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -412,8 +465,9 @@ export default function useAppController() {
       setBooklet(updatedBooklet || booklet);
       setCurrentUser({ ...currentUser, fullName: payload.fullName });
       setProfileSurveyOpen(false);
-      setNotification('Your medical profile was saved successfully.');
-      setTimeout(() => setNotification(null), 4000);
+      setProfileSurveyData(EMPTY_PROFILE_SURVEY);
+      setSurveyErrors({});
+      setSurveySubmitError('');
     } catch (error) {
       // The questionnaire screen has no toast, so show the server error inside the form.
       setSurveySubmitError(error?.message || 'Your profile could not be saved. Please try again.');
@@ -465,29 +519,25 @@ export default function useAppController() {
 
       setChallengeId(authResponse.challengeId);
       setPendingAuthUser(authResponse.user);
+      clearAuthForm();
       setAuthStep('mfa');
-      setOtp('');
       setNotification(authResponse.otp ? `Development OTP: ${authResponse.otp}` : 'Enter the 6-digit verification code to finish signing in.');
-      if (isRegistration) setFormData({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
     } catch (error) { setNotification(error.message); }
   };
 
   const completeAuthentication = (authResponse, isRegistration) => {
+    resetTransientForms();
+    setAuthView('login');
     localStorage.setItem('accessToken', authResponse.token);
     const authenticatedUser = { ...authResponse.user, avatarColor: 'bg-emerald-600' };
     localStorage.setItem('currentUser', JSON.stringify(authenticatedUser));
     setCurrentUser(authenticatedUser);
     if (isRegistration) {
-      setProfileSurveyData({ ...profileSurveyData, fullName: authResponse.user.fullName });
+      setProfileSurveyData({ ...EMPTY_PROFILE_SURVEY, fullName: authResponse.user.fullName });
       setProfileSurveyOpen(true);
     } else {
       setActiveTab('overview');
     }
-    setAuthStep('credentials');
-    setChallengeId('');
-    setPendingAuthUser(null);
-    setOtp('');
-    setNotification(null);
   };
 
   const handleVerifyMfa = async (e) => {

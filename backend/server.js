@@ -121,8 +121,12 @@ app.get('/api/health', async (req, res, next) => {
   }
 });
 
-app.post('/api/auth/login-step1', authLimiter, validateBody(loginSchema), loginStep1);
-app.post('/api/auth/login', authLimiter, validateBody(loginSchema), loginStep1);
+const validateLoginBody = validateBody(loginSchema, {
+  invalidMessage: 'Email or password is invalid',
+  includeDetails: false,
+});
+app.post('/api/auth/login-step1', authLimiter, validateLoginBody, loginStep1);
+app.post('/api/auth/login', authLimiter, validateLoginBody, loginStep1);
 app.post('/api/auth/verify-mfa', mfaVerifyLimiter, validateBody(mfaSchema), verifyMfa);
 app.post('/api/auth/resend-mfa', mfaResendLimiter, validateBody(resendMfaSchema), resendMfa);
 app.post('/api/auth/register', authLimiter, validateBody(registerSchema), register);
@@ -175,6 +179,14 @@ if (existsSync(frontendDistPath)) {
 // ==========================================
 app.use((error, req, res, next) => {
   console.error(error);
+
+  if (
+    req.method === 'POST' &&
+    ['/api/auth/login', '/api/auth/login-step1'].includes(req.path) &&
+    error.status === 400
+  ) {
+    return res.status(400).json({ error: 'Email or password is invalid' });
+  }
 
   // PostgreSQL Unique Constraint Violation Error (e.g., Duplicate Email)
   if (error.code === '23505') {
