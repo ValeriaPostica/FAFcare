@@ -28,15 +28,7 @@ export default function useAppController() {
   const [authStep, setAuthStep] = useState('credentials');
   const [challengeId, setChallengeId] = useState('');
   const [pendingAuthUser, setPendingAuthUser] = useState(null);
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const savedUser = localStorage.getItem('currentUser');
-      return savedUser ? JSON.parse(savedUser) : null;
-    } catch {
-      localStorage.removeItem('currentUser');
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState(null);
   const [activeTab, setActiveTab] = useState(() => (PATIENT_TABS.includes(routeFromHash()) ? routeFromHash() : 'overview'));
   const [bookletSection, setBookletSection] = useState('profile');
   const [illnessSearch, setIllnessSearch] = useState('');
@@ -158,11 +150,24 @@ export default function useAppController() {
 
   /* ---------- API ---------- */
   const api = useMemo(() => createApi(() => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('currentUser');
     resetTransientForms();
     setCurrentUser(null);
   }), [resetTransientForms]);
+
+  useEffect(() => {
+    let active = true;
+    api('/auth/me', { silent: true })
+      .then((response) => {
+        if (active && response?.user) {
+          setCurrentUser({ ...response.user, avatarColor: 'bg-emerald-600' });
+        }
+      })
+      .catch((error) => {
+        if (active) setNotification(`Session could not be restored: ${error.message}`);
+      });
+
+    return () => { active = false; };
+  }, [api]);
 
   useEffect(() => {
     if (!currentUser || !['patient', 'doctor'].includes(currentUser.role?.toLowerCase())) {
@@ -224,12 +229,17 @@ export default function useAppController() {
     setChatUnreadCounts(nextCounts);
   }, []);
 
-  const handleLogout = () => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('currentUser');
+  const handleLogout = async () => {
+    let logoutError;
+    try {
+      await api('/auth/logout', { method: 'POST' });
+    } catch (error) {
+      logoutError = error;
+    }
     resetTransientForms();
     setAuthView('login');
     setCurrentUser(null);
+    if (logoutError) setNotification(`Logout request failed: ${logoutError.message}`);
   };
 
   const loadAppointments = useCallback(async (user = currentUser) => {
@@ -508,10 +518,7 @@ export default function useAppController() {
         authResponse = await api('/auth/login-step1', { method: 'POST', body: JSON.stringify({ email: formData.email, password: formData.password }) });
       }
 
-      if (authResponse.token || authResponse.mfaRequired === false) {
-        if (!authResponse.token || !authResponse.user) {
-          throw new Error('Authentication response is missing the token or user.');
-        }
+      if (authResponse.user && !authResponse.challengeId) {
         completeAuthentication(authResponse, isRegistration);
         if (isRegistration) setFormData({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
         return;
@@ -528,9 +535,7 @@ export default function useAppController() {
   const completeAuthentication = (authResponse, isRegistration) => {
     resetTransientForms();
     setAuthView('login');
-    localStorage.setItem('accessToken', authResponse.token);
     const authenticatedUser = { ...authResponse.user, avatarColor: 'bg-emerald-600' };
-    localStorage.setItem('currentUser', JSON.stringify(authenticatedUser));
     setCurrentUser(authenticatedUser);
     if (isRegistration) {
       setProfileSurveyData({ ...EMPTY_PROFILE_SURVEY, fullName: authResponse.user.fullName });
@@ -768,8 +773,7 @@ const handleConfirmBooking = async () => {
 
   const downloadMedicalBookletPdf = async (targetPatientId) => {
     const patientId = typeof targetPatientId === 'string' ? targetPatientId : currentUser?.patient_id;
-    const token = localStorage.getItem('accessToken');
-    if (!patientId || !token) {
+    if (!patientId || !currentUser) {
       setNotification('Unable to download the medical booklet: authentication is required.');
       return;
     }
@@ -777,7 +781,7 @@ const handleConfirmBooking = async () => {
     try {
       const response = await fetch(
         `${API_BASE_URL}/patient/booklet/${patientId}/pdf`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        { credentials: 'include' }
       );
       if (!response.ok) {
         let errorMessage = 'PDF download failed';

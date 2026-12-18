@@ -12,13 +12,12 @@ const isLoginEndpoint = (path) => {
 
 export const createApi = (onUnauthorized) => async (path, options = {}) => {
   const { silent, ...fetchOptions } = options;
-  const token = localStorage.getItem('accessToken');
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...fetchOptions,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...fetchOptions.headers,
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   });
 
@@ -38,9 +37,7 @@ export const createApi = (onUnauthorized) => async (path, options = {}) => {
     if (isLoginEndpoint(path)) throw new Error('Email or password is invalid');
     const serverMessage = body.error || 'Request failed';
     if (response.status === 401) {
-      if (!token || isPublicAuthEndpoint(path)) throw new Error(serverMessage);
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('currentUser');
+      if (isPublicAuthEndpoint(path)) throw new Error(serverMessage);
       onUnauthorized();
       throw new Error('Your session has expired. Please sign in again.');
     }

@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { pool } from './src/config/db.js';
 import { getJwtSecret } from './src/config/security.js';
-import { listAccounts, loginStep1, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
+import { listAccounts, loginStep1, logout, me, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
 import { createDoctorReview, doctorReviews, doctors, schedules, specialties } from './src/controllers/catalogController.js';
 import { createAppointment, listAppointments, updateAppointment } from './src/controllers/appointmentController.js';
 import { createChatMessage, ensureChatSchema, getConversationMessages, getUnreadChatCounts, markConversationRead, openAppointmentConversation } from './src/controllers/chatController.js';
@@ -81,6 +82,7 @@ app.use(cors({
 
 // Payload size limit to prevent Denial of Service (DoS) attacks
 app.use(express.json({ limit: '10kb' }));
+app.use(cookieParser());
 
 // Brute-force protection for authentication endpoints (Max 5 attempts per 15 minutes)
 const authLimiter = rateLimit({
@@ -130,6 +132,8 @@ app.post('/api/auth/login', authLimiter, validateLoginBody, loginStep1);
 app.post('/api/auth/verify-mfa', mfaVerifyLimiter, validateBody(mfaSchema), verifyMfa);
 app.post('/api/auth/resend-mfa', mfaResendLimiter, validateBody(resendMfaSchema), resendMfa);
 app.post('/api/auth/register', authLimiter, validateBody(registerSchema), register);
+app.get('/api/auth/me', authenticate, me);
+app.post('/api/auth/logout', logout);
 app.get('/api/admin/accounts', authenticate, requireRole('admin'), listAccounts);
 
 app.get('/api/specialties', specialties);
