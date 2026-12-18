@@ -3,10 +3,12 @@ import { getJwtSecret } from '../config/security.js';
 import { query } from '../config/db.js';
 
 export const authenticate = (req, res, next) => {
+  const cookieToken = req.cookies?.token;
   const authorization = req.get('Authorization');
-  const [scheme, token] = authorization ? authorization.split(' ') : [];
+  const [scheme, bearerToken] = authorization ? authorization.split(' ') : [];
+  const token = cookieToken || (scheme === 'Bearer' ? bearerToken : null);
 
-  if (scheme !== 'Bearer' || !token) {
+  if (!token) {
     return res.status(401).json({ error: 'Authentication required' });
   }
 

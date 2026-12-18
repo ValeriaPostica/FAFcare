@@ -40,11 +40,25 @@ const generateToken = (user) => {
   );
 };
 
-const authenticatedSession = (user) => ({
-  message: 'Authentication successful',
-  token: generateToken(user),
-  user,
-});
+const authCookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax',
+  maxAge: 2 * 60 * 60 * 1000,
+  path: '/',
+};
+
+const setAuthCookie = (res, token) => {
+  res.cookie('token', token, authCookieOptions);
+};
+
+const authenticatedSession = (res, user) => {
+  setAuthCookie(res, generateToken(user));
+  return {
+    message: 'Authentication successful',
+    user,
+  };
+};
 
 const cleanupMfaChallenges = () => {
   const now = Date.now();
@@ -118,6 +132,28 @@ export async function listAccounts(req, res, next) {
   }
 }
 
+// GET /api/auth/me
+export async function me(req, res, next) {
+  try {
+    const user = await getMfaUser(req.user.userId);
+    if (!user) return res.status(401).json({ error: 'Authentication required' });
+    res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// POST /api/auth/logout
+export function logout(req, res) {
+  res.clearCookie('token', {
+    httpOnly: authCookieOptions.httpOnly,
+    secure: authCookieOptions.secure,
+    sameSite: authCookieOptions.sameSite,
+    path: authCookieOptions.path,
+  });
+  res.json({ message: 'Logged out successfully' });
+}
+
 // POST /api/auth/login-step1
 export async function loginStep1(req, res, next) {
   try {
@@ -147,7 +183,7 @@ export async function loginStep1(req, res, next) {
 
     const userData = publicUser(user);
     if (shouldBypassExampleDomainMfa(user.email)) {
-      return res.json(authenticatedSession(userData));
+      return res.json(authenticatedSession(res, userData));
     }
 
     const challenge = await createMfaChallenge(userData);
@@ -218,7 +254,7 @@ export async function register(req, res, next) {
 
     const userData = publicUser(combinedUserData);
     if (shouldBypassExampleDomainMfa(userData.email)) {
-      return res.status(201).json(authenticatedSession(userData));
+      return res.status(201).json(authenticatedSession(res, userData));
     }
 
     const challenge = await createMfaChallenge(userData);
@@ -314,7 +350,7 @@ export async function verifyMfa(req, res, next) {
       return res.status(401).json({ error: 'MFA challenge expired or invalid' });
     }
 
-    res.json(authenticatedSession(user));
+    res.json(authenticatedSession(res, user));
   } catch (error) {
     next(error);
   }
