@@ -62,6 +62,7 @@ app.set('trust proxy', 1);
 
 // Enforce HTTP Security Headers (Mitigates XSS, Clickjacking, MIME-sniffing)
 app.use(helmet({
+  crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
   contentSecurityPolicy: {
     directives: {
       ...helmet.contentSecurityPolicy.getDefaultDirectives(),
