@@ -2,7 +2,7 @@ export const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV
 
 const isPublicAuthEndpoint = (path) => {
   const endpoint = path.split('?')[0].replace(/^\/api(?=\/)/, '');
-  return /^\/auth\/(?:login(?:-step1)?|register|verify-mfa|resend-mfa)$/.test(endpoint);
+  return /^\/auth\/(?:login(?:-step1)?|register|verify-mfa|resend-mfa|google)$/.test(endpoint);
 };
 
 const isLoginEndpoint = (path) => {

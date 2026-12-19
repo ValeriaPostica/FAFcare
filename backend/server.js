@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { pool } from './src/config/db.js';
 import { getJwtSecret } from './src/config/security.js';
-import { listAccounts, loginStep1, logout, me, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
+import { googleLogin, listAccounts, loginStep1, logout, me, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
 import { createDoctorReview, doctorReviews, doctors, schedules, specialties } from './src/controllers/catalogController.js';
 import { createAppointment, listAppointments, updateAppointment } from './src/controllers/appointmentController.js';
 import { createChatMessage, ensureChatSchema, getConversationMessages, getUnreadChatCounts, markConversationRead, openAppointmentConversation } from './src/controllers/chatController.js';
@@ -132,6 +132,7 @@ app.post('/api/auth/login', authLimiter, validateLoginBody, loginStep1);
 app.post('/api/auth/verify-mfa', mfaVerifyLimiter, validateBody(mfaSchema), verifyMfa);
 app.post('/api/auth/resend-mfa', mfaResendLimiter, validateBody(resendMfaSchema), resendMfa);
 app.post('/api/auth/register', authLimiter, validateBody(registerSchema), register);
+app.post('/api/auth/google', authLimiter, googleLogin);
 app.get('/api/auth/me', authenticate, me);
 app.post('/api/auth/logout', logout);
 app.get('/api/admin/accounts', authenticate, requireRole('admin'), listAccounts);

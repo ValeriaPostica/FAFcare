@@ -39,6 +39,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       BREVO_API_KEY: ${BREVO_API_KEY:-}
       NODE_ENV: ${NODE_ENV:-production}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS: ${ALLOW_EXAMPLE_DOMAIN_MFA_BYPASS:-true}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:5000/api/health"]
@@ -54,6 +55,7 @@ services:
       context: ./frontend
       args:
         VITE_API_URL: /api
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID}
     depends_on:
       backend:
         condition: service_healthy

@@ -160,6 +160,10 @@ export default function useAppController() {
       .then((response) => {
         if (active && response?.user) {
           setCurrentUser({ ...response.user, avatarColor: 'bg-emerald-600' });
+          if (response.needsOnboarding) {
+            setProfileSurveyData({ ...EMPTY_PROFILE_SURVEY, fullName: response.user.fullName });
+            setProfileSurveyOpen(true);
+          }
         }
       })
       .catch((error) => {
@@ -532,16 +536,34 @@ export default function useAppController() {
     } catch (error) { setNotification(error.message); }
   };
 
-  const completeAuthentication = (authResponse, isRegistration) => {
+  const completeAuthentication = (authResponse, isRegistration, needsOnboarding = false) => {
     resetTransientForms();
     setAuthView('login');
     const authenticatedUser = { ...authResponse.user, avatarColor: 'bg-emerald-600' };
     setCurrentUser(authenticatedUser);
-    if (isRegistration) {
+    if (isRegistration || needsOnboarding) {
       setProfileSurveyData({ ...EMPTY_PROFILE_SURVEY, fullName: authResponse.user.fullName });
       setProfileSurveyOpen(true);
     } else {
       setActiveTab('overview');
+    }
+  };
+
+  const handleGoogleLogin = async (credentialResponse) => {
+    if (!credentialResponse?.credential) {
+      setNotification('Google sign-in did not return a credential. Please try again.');
+      return;
+    }
+
+    try {
+      const authResponse = await api('/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ credential: credentialResponse.credential }),
+      });
+      if (!authResponse.user) throw new Error('Google sign-in did not return a user.');
+      completeAuthentication(authResponse, false, authResponse.isNewUser || authResponse.needsOnboarding);
+    } catch (error) {
+      setNotification(`Google sign-in failed: ${error.message}`);
     }
   };
 
@@ -945,6 +967,7 @@ const handleConfirmBooking = async () => {
     handleProfileSurveySubmit,
     handleSubmitReview,
     handleSubmitAuth,
+    handleGoogleLogin,
     completeAuthentication,
     handleVerifyMfa,
     handleResendMfa,
