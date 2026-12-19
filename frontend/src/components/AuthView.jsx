@@ -1,10 +1,11 @@
 import { Pill, ArrowLeft, Mail, Lock, Eye, EyeOff, ShieldCheck, CheckCircle2, FileCheck } from 'lucide-react';
+import { GoogleLogin } from '@react-oauth/google';
 import { inputClass, labelClass, primaryButtonClass, ghostButtonClass, microLabel } from '../utils/uiStyles.js';
 import { FafLogo, GlobalStyles } from './Shared.jsx';
 
 
 export default function AuthView({ app }) {
-  const { authView, authStep, pendingAuthUser, currentUser, showPassword, setShowPassword, showConfirmPassword, setShowConfirmPassword, notification, formData, otp, setOtp, handleAuthViewSwitch, handleChange, handleSubmitAuth, handleVerifyMfa, handleResendMfa } = app;
+  const { authView, authStep, pendingAuthUser, currentUser, showPassword, setShowPassword, showConfirmPassword, setShowConfirmPassword, notification, formData, otp, setOtp, handleAuthViewSwitch, handleChange, handleSubmitAuth, handleGoogleLogin, handleVerifyMfa, handleResendMfa } = app;
   if (!currentUser) {
     return (
       <>
@@ -138,15 +139,30 @@ export default function AuthView({ app }) {
                           {authView === 'login' ? 'Log in' : 'Create account'}
                         </button>
                       </div>
-                      <div className="flex items-center gap-3 pt-1">
-                        <span className="h-px flex-1 bg-slate-200" />
-                        <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-slate-400">or</span>
-                        <span className="h-px flex-1 bg-slate-200" />
-                      </div>
-                      <button type="button" onClick={() => handleAuthViewSwitch(authView === 'login' ? 'register' : 'login')} className={`${ghostButtonClass} w-full`}>
+                    </form>
+                  )}
+
+                  {authStep === 'credentials' && (
+                    <>
+                      {authView === 'login' && (
+                        <>
+                          <div className="my-4 flex items-center gap-3">
+                            <span className="h-px flex-1 bg-slate-200" />
+                            <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-slate-400">or</span>
+                            <span className="h-px flex-1 bg-slate-200" />
+                          </div>
+                          <div className="flex justify-center">
+                            <GoogleLogin
+                              onSuccess={handleGoogleLogin}
+                              onError={() => setNotification('Google sign-in failed. Please try again.')}
+                            />
+                          </div>
+                        </>
+                      )}
+                      <button type="button" onClick={() => handleAuthViewSwitch(authView === 'login' ? 'register' : 'login')} className={`${ghostButtonClass} mt-4 w-full`}>
                         {authView === 'login' ? 'Register new patient' : 'Back to login'}
                       </button>
-                    </form>
+                    </>
                   )}
 
                   <p className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">

@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
+import { OAuth2Client } from 'google-auth-library';
 import { query, pool } from '../config/db.js';
 import { getJwtSecret } from '../config/security.js';
 import { sendMfaOtpEmail } from '../services/emailService.js';
@@ -112,6 +113,21 @@ const getMfaUser = async (userId) => {
   return rows[0] ? publicUser(rows[0]) : null;
 };
 
+const needsPatientOnboarding = async (user) => {
+  if (user.role.toLowerCase() !== 'patient') return false;
+
+  const { rows } = await query(`
+    SELECT full_name, birth_date, insurance_type, blood_type, allergies, chronic_conditions
+    FROM patients
+    WHERE user_id = $1
+    LIMIT 1
+  `, [user.id]);
+  const profile = rows[0];
+  return !profile || !profile.full_name?.trim() || !profile.birth_date ||
+    !profile.insurance_type?.trim() || !profile.blood_type?.trim() ||
+    !profile.allergies?.trim() || !profile.chronic_conditions?.trim();
+};
+
 // GET /api/auth/accounts (Admin/List accounts)
 export async function listAccounts(req, res, next) {
   try {
@@ -137,7 +153,7 @@ export async function me(req, res, next) {
   try {
     const user = await getMfaUser(req.user.userId);
     if (!user) return res.status(401).json({ error: 'Authentication required' });
-    res.json({ user });
+    res.json({ user, needsOnboarding: await needsPatientOnboarding(user) });
   } catch (error) {
     next(error);
   }
@@ -152,6 +168,94 @@ export function logout(req, res) {
     path: authCookieOptions.path,
   });
   res.json({ message: 'Logged out successfully' });
+}
+
+// POST /api/auth/google
+export async function googleLogin(req, res, next) {
+  const { credential } = req.body || {};
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (typeof credential !== 'string' || !credential) {
+    return res.status(400).json({ error: 'Google credential is required' });
+  }
+  if (!clientId) {
+    return res.status(500).json({ error: 'Google login is not configured' });
+  }
+
+  let payload;
+  try {
+    const ticket = await new OAuth2Client(clientId).verifyIdToken({
+      idToken: credential,
+      audience: clientId,
+    });
+    payload = ticket.getPayload();
+  } catch {
+    return res.status(401).json({ error: 'Google credential is invalid' });
+  }
+
+  if (!payload?.email || payload.email_verified !== true) {
+    return res.status(401).json({ error: 'A verified Google email is required' });
+  }
+
+  const email = payload.email.trim().toLowerCase();
+  const fullName = (
+    [payload.given_name, payload.family_name].filter(Boolean).join(' ') ||
+    payload.name ||
+    email
+  ).trim().slice(0, 100);
+  const client = await pool.connect();
+  let transactionStarted = false;
+  let isNewUser = false;
+
+  try {
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    let userResult = await client.query(`
+      SELECT id FROM users WHERE LOWER(email) = LOWER($1)
+    `, [email]);
+    let userId = userResult.rows[0]?.id;
+
+    if (!userId) {
+      const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
+      userResult = await client.query(`
+        INSERT INTO users (email, password_hash, role, full_name)
+        VALUES ($1, $2, 'patient', $3)
+        ON CONFLICT (email) DO NOTHING
+        RETURNING id
+      `, [email, passwordHash, fullName]);
+      userId = userResult.rows[0]?.id;
+
+      if (userId) {
+        await client.query(`
+          INSERT INTO patients (user_id, full_name)
+          VALUES ($1, $2)
+        `, [userId, fullName]);
+        isNewUser = true;
+      } else {
+        userResult = await client.query(`
+          SELECT id FROM users WHERE LOWER(email) = LOWER($1)
+        `, [email]);
+        userId = userResult.rows[0]?.id;
+      }
+    }
+
+    if (!userId) throw new Error('Unable to find or create Google account');
+
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    const user = await getMfaUser(userId);
+    if (!user) return res.status(401).json({ error: 'Google account is inactive' });
+
+    const needsOnboarding = await needsPatientOnboarding(user);
+    setAuthCookie(res, generateToken(user));
+    res.json({ user, isNewUser, needsOnboarding });
+  } catch (error) {
+    if (transactionStarted) await client.query('ROLLBACK');
+    next(error);
+  } finally {
+    client.release();
+  }
 }
 
 // POST /api/auth/login-step1
