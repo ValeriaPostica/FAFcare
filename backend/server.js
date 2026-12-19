@@ -61,7 +61,17 @@ app.set('trust proxy', 1);
 // ==========================================
 
 // Enforce HTTP Security Headers (Mitigates XSS, Clickjacking, MIME-sniffing)
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+      'script-src': ["'self'", 'https://accounts.google.com'],
+      'frame-src': ["'self'", 'https://accounts.google.com'],
+      'connect-src': ["'self'", 'https://accounts.google.com'],
+      'style-src': ["'self'", 'https:', "'unsafe-inline'", 'https://accounts.google.com'],
+    },
+  },
+}));
 
 app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), fullscreen=(self)');
