@@ -8,6 +8,7 @@ const DOCTOR_VIEWS = ['appointments', 'calendar', 'completed', 'chat'];
 const routeFromHash = () => window.location.hash.replace(/^#\/?/, '');
 const EMPTY_AUTH_FORM = { fullName: '', email: '', phone: '', password: '', confirmPassword: '' };
 const EMPTY_PROFILE_SURVEY = { fullName: '', birthDate: '', insuranceType: '', bloodType: '', allergies: '', chronicConditions: '' };
+const TERMINAL_APPOINTMENT_STATUSES = new Set(['completed', 'cancelled', 'no_show']);
 
 export default function useAppController() {
   /* ---------- STATE ---------- */
@@ -86,12 +87,39 @@ export default function useAppController() {
   const [calendarMode, setCalendarMode] = useState('month');
   const [selectedCalendarDate, setSelectedCalendarDate] = useState(() => new Date());
   const [completionFormData, setCompletionFormData] = useState({ diagnosis: '', diagnosisType: 'other', prescription: '', notes: '' });
+  const [prescriptionSafetyWarnings, setPrescriptionSafetyWarnings] = useState([]);
+  const [pendingPrescriptionPayload, setPendingPrescriptionPayload] = useState(null);
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [notification, setNotification] = useState(null);
   const [formData, setFormData] = useState(EMPTY_AUTH_FORM);
   const [otp, setOtp] = useState('');
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!notification) return undefined;
+    const timer = window.setTimeout(() => setNotification(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notification]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const appointmentHasPassed = (appointment) => {
+    const scheduledTime = new Date(`${appointment.date}T${appointment.time || '00:00'}`).getTime();
+    return Number.isFinite(scheduledTime) && scheduledTime < currentTime;
+  };
+  const appointmentStatusLabel = (appointment) => {
+    const status = String(appointment.status || 'scheduled').toLowerCase();
+    if (status === 'completed') return 'Completed';
+    if (status === 'cancelled') return 'Cancelled';
+    if (status === 'no_show') return 'No show';
+    if (appointmentHasPassed(appointment)) return 'Past (Missed/Unmarked)';
+    return status.charAt(0).toUpperCase() + status.slice(1);
+  };
 
   const availableTimeSlots = scheduleSlots.filter((slot) => String(slot.date).slice(0, 10) === selectedDate);
 
@@ -120,6 +148,8 @@ export default function useAppController() {
     setReviewRating(5);
     setReviewComment('');
     setCompletionFormData({ diagnosis: '', diagnosisType: 'other', prescription: '', notes: '' });
+    setPrescriptionSafetyWarnings([]);
+    setPendingPrescriptionPayload(null);
     setRecommendationDrafts({});
     setIllnessSearch('');
     setIllnessCategory('all');
@@ -255,7 +285,7 @@ export default function useAppController() {
       patientName: row.patient_name,
       date: row.scheduled_at.slice(0, 10),
       time: row.scheduled_at.slice(11, 16),
-      location: 'FAFCare clinic',
+      location: row.office_room || 'FAFCare clinic',
       status: row.status ? row.status.charAt(0).toUpperCase() + row.status.slice(1).toLowerCase() : 'Scheduled',
     })));
   }, [currentUser]);
@@ -490,6 +520,59 @@ export default function useAppController() {
     }
   };
 
+  const handleSavePatientProfile = async (profile) => {
+    const response = await api(`/patients/${currentUser.patient_id}/profile`, {
+      method: 'PATCH',
+      body: JSON.stringify(profile),
+    });
+    const updatedUser = {
+      ...currentUser,
+      fullName: response.profile.full_name,
+      phone: response.profile.phone,
+    };
+    setCurrentUser(updatedUser);
+    setBooklet((previous) => ({
+      ...previous,
+      patient: { ...(previous?.patient || {}), ...response.profile },
+    }));
+    setNotification('Your profile was updated successfully.');
+  };
+
+  const handleSaveDoctorProfile = async (profile) => {
+    const response = await api(`/doctors/${currentUser.doctor_id}/profile`, {
+      method: 'PATCH',
+      body: JSON.stringify(profile),
+    });
+    const updatedUser = {
+      ...currentUser,
+      fullName: response.profile.full_name,
+      phone: response.profile.phone,
+      specialty: response.profile.specialty,
+      specialtyId: response.profile.specialtyId,
+      officeRoom: response.profile.officeRoom,
+    };
+    setCurrentUser(updatedUser);
+    setDoctorsList((previous) => previous.map((doctor) => (
+      doctor.id === currentUser.doctor_id
+        ? {
+          ...doctor,
+          name: response.profile.full_name,
+          spec: response.profile.specialty,
+          spec_id: response.profile.specialtyId,
+          specId: response.profile.specialtyId,
+          office_room: response.profile.officeRoom,
+          location: response.profile.officeRoom || 'FAFCare clinic',
+        }
+        : doctor
+    )));
+    setNotification('Your profile was updated successfully.');
+    try {
+      await loadAppointments(updatedUser);
+    } catch (error) {
+      setNotification(`Profile saved, but appointments could not be refreshed: ${error.message}`);
+    }
+  };
+
   const handleSubmitReview = async (event) => {
     event.preventDefault();
     try {
@@ -502,7 +585,6 @@ export default function useAppController() {
       setReviewComment('');
       setReviewRating(5);
       setNotification('Thank you. Your review was submitted.');
-      setTimeout(() => setNotification(null), 4000);
     } catch (error) { setNotification(`Review could not be submitted: ${error.message}`); }
   };
 
@@ -611,7 +693,6 @@ export default function useAppController() {
         verified_records: (bookletData?.verified_records || []).map((record) => record.id === recordId ? updatedRecord : record),
       }));
       setNotification('Recommendation updated successfully.');
-      setTimeout(() => setNotification(null), 4000);
     } catch (error) {
       setNotification(`Recommendation could not be updated: ${error.message}`);
     }
@@ -651,7 +732,6 @@ const handleConfirmBooking = async () => {
     setSelectedDoctor(null);
     setActiveTab('appointments');
     setNotification('Your appointment was booked successfully!');
-    setTimeout(() => setNotification(null), 4000);
   } catch (error) {
     if (error.message.includes('must be in the future') || error.message.includes('schedule slot is in the past')) {
       setBookingError('Appointment date and time must be now or in the future.');
@@ -661,58 +741,92 @@ const handleConfirmBooking = async () => {
   }
 };
 
+  const finishConsultationCompletion = async () => {
+    setIsCompleteModalOpen(false);
+    setSelectedAppointmentToComplete(null);
+    setCompletionFormData({ diagnosis: '', diagnosisType: 'other', prescription: '', notes: '' });
+    setPrescriptionSafetyWarnings([]);
+    setPendingPrescriptionPayload(null);
+    await loadAppointments(currentUser);
+    setNotification('Consultation marked as completed and added to Medical History!');
+  };
+
   const handleSaveConsultationCompletion = async (e) => {
     e.preventDefault();
     if (!selectedAppointmentToComplete) return;
+    setPrescriptionSafetyWarnings([]);
+    setPendingPrescriptionPayload(null);
     if (selectedAppointmentToComplete.status === 'Completed') {
       setIsCompleteModalOpen(false);
       setSelectedAppointmentToComplete(null);
       return;
     }
-    try {
-      await api('/medical-records', {
-        method: 'POST',
-        body: JSON.stringify({
-          patient_id: selectedAppointmentToComplete.patient_id,
-          doctor_id: currentUser.doctor_id,
-          diagnosis: completionFormData.diagnosis,
-          diagnosis_type: completionFormData.diagnosisType,
-          notes: completionFormData.notes,
-        }),
-      });
-    } catch (err) {
-      setNotification(`Consultation saved locally, but medical record was not stored: ${err.message}`);
-    }
-    await api(`/appointments/${selectedAppointmentToComplete.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        status: 'completed',
-        diagnosis: completionFormData.diagnosis,
-        prescription: completionFormData.prescription,
-        notes: completionFormData.notes,
-      }),
-    });
-    if (completionFormData.prescription?.trim() && currentUser.doctor_id && selectedAppointmentToComplete.patient_id) {
+    if (!selectedAppointmentToComplete.consultationSaved) {
       try {
-        await api('/prescriptions', {
+        await api('/medical-records', {
           method: 'POST',
           body: JSON.stringify({
             patient_id: selectedAppointmentToComplete.patient_id,
             doctor_id: currentUser.doctor_id,
-            medication_name: completionFormData.prescription.trim(),
-            dosage_instructions: 'Follow the instructions provided by your doctor.',
+            diagnosis: completionFormData.diagnosis,
+            diagnosis_type: completionFormData.diagnosisType,
+            notes: completionFormData.notes,
           }),
         });
       } catch (err) {
+        setNotification(`Consultation saved locally, but medical record was not stored: ${err.message}`);
+      }
+      await api(`/appointments/${selectedAppointmentToComplete.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: 'completed',
+          diagnosis: completionFormData.diagnosis,
+          prescription: completionFormData.prescription,
+          notes: completionFormData.notes,
+        }),
+      });
+      setSelectedAppointmentToComplete({ ...selectedAppointmentToComplete, consultationSaved: true });
+    }
+    if (completionFormData.prescription?.trim() && currentUser.doctor_id && selectedAppointmentToComplete.patient_id) {
+      const prescriptionPayload = {
+        patient_id: selectedAppointmentToComplete.patient_id,
+        doctor_id: currentUser.doctor_id,
+        medication_name: completionFormData.prescription.trim(),
+        dosage_instructions: 'Follow the instructions provided by your doctor.',
+      };
+      try {
+        await api('/prescriptions', {
+          method: 'POST',
+          body: JSON.stringify(prescriptionPayload),
+        });
+      } catch (err) {
+        if (err.status === 409 && err.data?.requiresConfirmation === true && Array.isArray(err.data.warnings)) {
+          setPendingPrescriptionPayload(prescriptionPayload);
+          setPrescriptionSafetyWarnings(err.data.warnings);
+          return;
+        }
         setNotification(`Consultation saved, but prescription was not stored: ${err.message}`);
       }
     }
-    setIsCompleteModalOpen(false);
-    setSelectedAppointmentToComplete(null);
-    setCompletionFormData({ diagnosis: '', diagnosisType: 'other', prescription: '', notes: '' });
-    await loadAppointments(currentUser);
-    setNotification('Consultation marked as completed and added to Medical History!');
-    setTimeout(() => setNotification(null), 4000);
+    await finishConsultationCompletion();
+  };
+
+  const handlePrescriptionOverride = async () => {
+    if (!pendingPrescriptionPayload) return;
+    try {
+      await api('/prescriptions', {
+        method: 'POST',
+        body: JSON.stringify({ ...pendingPrescriptionPayload, confirmOverride: true }),
+      });
+      await finishConsultationCompletion();
+    } catch (err) {
+      setNotification(`Prescription could not be saved: ${err.message}`);
+    }
+  };
+
+  const dismissPrescriptionSafetyWarning = () => {
+    setPrescriptionSafetyWarnings([]);
+    setPendingPrescriptionPayload(null);
   };
 
   const handleProceedToBookingFromSymptom = () => {
@@ -738,9 +852,22 @@ const handleConfirmBooking = async () => {
   };
 
   /* ---------- DERIVED ---------- */
-  const userAppointments = appointments.filter(a => a.patientName === currentUser?.fullName);
-  const upcomingAppointments = userAppointments.filter(a => a.status !== 'Completed');
-  const completedAppointments = userAppointments.filter(a => a.status === 'Completed');
+  const userAppointments = appointments.filter((appointment) =>
+    String(appointment.patient_id) === String(currentUser?.patient_id)
+  );
+  const upcomingAppointments = userAppointments.filter((appointment) =>
+    !appointmentHasPassed(appointment) &&
+    !TERMINAL_APPOINTMENT_STATUSES.has(String(appointment.status).toLowerCase())
+  );
+  const pastAppointments = userAppointments
+    .filter((appointment) =>
+      appointmentHasPassed(appointment) ||
+      TERMINAL_APPOINTMENT_STATUSES.has(String(appointment.status).toLowerCase())
+    )
+    .sort((left, right) => (
+      new Date(`${right.date}T${right.time || '00:00'}`) -
+      new Date(`${left.date}T${left.time || '00:00'}`)
+    ));
   const bookletRecords = booklet?.verified_records || [];
   const activePrescriptions = booklet?.active_prescriptions || [];
   const bookletPatient = booklet?.patient || {};
@@ -942,6 +1069,9 @@ const handleConfirmBooking = async () => {
     setSelectedCalendarDate,
     completionFormData,
     setCompletionFormData,
+    prescriptionSafetyWarnings,
+    handlePrescriptionOverride,
+    dismissPrescriptionSafetyWarning,
     showPassword,
     setShowPassword,
     showConfirmPassword,
@@ -965,6 +1095,8 @@ const handleConfirmBooking = async () => {
     handleProfileSurveyChange,
     handleProfileSurveyBlur,
     handleProfileSurveySubmit,
+    handleSavePatientProfile,
+    handleSaveDoctorProfile,
     handleSubmitReview,
     handleSubmitAuth,
     handleGoogleLogin,
@@ -979,7 +1111,9 @@ const handleConfirmBooking = async () => {
     handleAdminRefresh,
     userAppointments,
     upcomingAppointments,
-    completedAppointments,
+    pastAppointments,
+    appointmentHasPassed,
+    appointmentStatusLabel,
     bookletRecords,
     activePrescriptions,
     bookletPatient,

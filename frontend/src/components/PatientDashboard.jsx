@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Activity, Calendar, FileText, Pill, User, LogOut, ArrowLeft, ChevronRight, ShieldCheck, CheckCircle2, Clock, Heart, Droplets, Thermometer, Plus, X, Stethoscope, Building, Check, History, FileCheck, Printer, Download, Search, Star, MessageSquare } from 'lucide-react';
 import { inputClass, labelClass, primaryButtonClass, ghostButtonClass, surfaceClass, badgeClass, microLabel } from '../utils/uiStyles.js';
 import { todayDateInputValue } from '../utils/validators.js';
@@ -5,9 +6,11 @@ import { ChatNotificationToast, FafLogo, GlobalStyles, StarRating } from './Shar
 import { formatTimeDisplay } from '../utils/validators.js';
 import ChatPanel from './ChatPanel.jsx';
 import MedicalBookletModal from './MedicalBookletModal.jsx';
+import ProfileEditorModal from './ProfileEditorModal.jsx';
 
 export default function PatientDashboard({ app }) {
-  const { specialties, doctorsList, appointments, chatUnreadCounts, chatNotification, setChatNotification, booklet, bookletLoading, auditLogs, pdfPreviewHtml, setPdfPreviewHtml, currentUser, activeTab, setActiveTab, bookletSection, setBookletSection, illnessSearch, setIllnessSearch, illnessCategory, setIllnessCategory, illnessDoctor, setIllnessDoctor, illnessYear, setIllnessYear, reviewAppointment, setReviewAppointment, reviewRating, setReviewRating, reviewComment, setReviewComment, isSymptomCheckerOpen, setIsSymptomCheckerOpen, symptomStep, setSymptomStep, selectedSymptom, setSelectedSymptom, symptomDuration, setSymptomDuration, symptomIntensity, setSymptomIntensity, symptomCategories, isBookingOpen, setIsBookingOpen, bookingStep, setBookingStep, selectedSpec, setSelectedSpec, selectedDoctor, setSelectedDoctor, selectedDate, setSelectedDate, selectedScheduleSlotId, setSelectedScheduleSlotId, scheduleSlots, scheduleLoading, bookingError, setBookingError, notification, availableTimeSlots, api, markChatAsReadInNavigation, handleLogout, handleSubmitReview, handleConfirmBooking, handleProceedToBookingFromSymptom, upcomingAppointments, completedAppointments, bookletRecords, activePrescriptions, bookletPatient, formatDate, getIllnessCategory, filteredIllnessRecords, illnessYears, illnessDoctorSpecialties, openMedicalBookletPdf, downloadMedicalBookletPdf } = app;
+  const { specialties, doctorsList, appointments, chatUnreadCounts, chatNotification, setChatNotification, booklet, bookletLoading, auditLogs, pdfPreviewHtml, setPdfPreviewHtml, currentUser, activeTab, setActiveTab, bookletSection, setBookletSection, illnessSearch, setIllnessSearch, illnessCategory, setIllnessCategory, illnessDoctor, setIllnessDoctor, illnessYear, setIllnessYear, reviewAppointment, setReviewAppointment, reviewRating, setReviewRating, reviewComment, setReviewComment, isSymptomCheckerOpen, setIsSymptomCheckerOpen, symptomStep, setSymptomStep, selectedSymptom, setSelectedSymptom, symptomDuration, setSymptomDuration, symptomIntensity, setSymptomIntensity, symptomCategories, isBookingOpen, setIsBookingOpen, bookingStep, setBookingStep, selectedSpec, setSelectedSpec, selectedDoctor, setSelectedDoctor, selectedDate, setSelectedDate, selectedScheduleSlotId, setSelectedScheduleSlotId, scheduleSlots, scheduleLoading, bookingError, setBookingError, notification, availableTimeSlots, api, markChatAsReadInNavigation, handleLogout, handleSubmitReview, handleConfirmBooking, handleProceedToBookingFromSymptom, handleSavePatientProfile, appointmentStatusLabel, upcomingAppointments, pastAppointments, bookletRecords, activePrescriptions, bookletPatient, formatDate, getIllnessCategory, filteredIllnessRecords, illnessYears, illnessDoctorSpecialties, openMedicalBookletPdf, downloadMedicalBookletPdf } = app;
+  const [isProfileEditorOpen, setIsProfileEditorOpen] = useState(false);
   const patientNavItems = [
     { id: 'overview', label: 'Home', hint: 'Snapshot', icon: Activity, count: null },
     { id: 'appointments', label: 'Appointments', hint: 'Upcoming visits', icon: Calendar, count: upcomingAppointments.length },
@@ -150,6 +153,9 @@ export default function PatientDashboard({ app }) {
                       <button type="button" onClick={() => setIsBookingOpen(true)} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-teal-900 fc-e1 transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:bg-emerald-50 hover:fc-e2 active:translate-y-0">
                         <Plus className="h-4 w-4" /> Book appointment
                       </button>
+                      <button type="button" onClick={() => setIsProfileEditorOpen(true)} className="ml-2 mt-6 inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur transition-colors hover:bg-white/20">
+                        <User className="h-4 w-4" /> Edit Profile
+                      </button>
                     </div>
 
                     <dl className="grid w-full grid-cols-3 gap-px overflow-hidden rounded-2xl border border-white/15 bg-white/10 backdrop-blur-md sm:w-auto">
@@ -192,7 +198,7 @@ export default function PatientDashboard({ app }) {
                             <span className="inline-flex items-center gap-1.5"><Building className="h-3.5 w-3.5 text-slate-400" /> {nextAppointment.location}</span>
                           </div>
                         </div>
-                        <span className={badgeClass}>Scheduled</span>
+                        <span className={badgeClass}>{appointmentStatusLabel(nextAppointment)}</span>
                       </div>
                     ) : (
                       <div className="flex flex-col items-start gap-3 p-6">
@@ -324,18 +330,18 @@ export default function PatientDashboard({ app }) {
                               </div>
                             </div>
                           </div>
-                          <span className={badgeClass}>Scheduled</span>
+                          <span className={badgeClass}>{appointmentStatusLabel(app)}</span>
                         </div>
                       ))
                     )}
                   </div>
                 </div>
 
-                {completedAppointments.length > 0 && (
+                {pastAppointments.length > 0 && (
                   <div>
-                    <h3 className="mb-3 text-sm font-semibold text-slate-700">Completed</h3>
+                    <h3 className="mb-3 text-sm font-semibold text-slate-700">Past appointments</h3>
                     <div className="space-y-3">
-                      {completedAppointments.map((app) => (
+                      {pastAppointments.map((app) => (
                         <div key={app.id} className={`${surfaceClass} flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between`}>
                           <div className="flex items-center gap-4">
                             <div className="flex h-[68px] w-[68px] shrink-0 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50">
@@ -351,10 +357,15 @@ export default function PatientDashboard({ app }) {
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                              <Check className="h-3.5 w-3.5 text-emerald-600" /> Completed
+                            <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                              app.status === 'Cancelled'
+                                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                : 'border-slate-200 bg-slate-50 text-slate-600'
+                            }`}>
+                              {app.status === 'Completed' && <Check className="h-3.5 w-3.5 text-emerald-600" />}
+                              {appointmentStatusLabel(app)}
                             </span>
-                            {app.review_id ? (
+                            {app.status !== 'Completed' ? null : app.review_id ? (
                               <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-700">
                                 <StarRating value={app.review_rating || 0} size="sm" /> Reviewed
                               </span>
@@ -1077,6 +1088,15 @@ export default function PatientDashboard({ app }) {
               </div>
             </div>
           </div>
+        )}
+        {isProfileEditorOpen && (
+          <ProfileEditorModal
+            role="patient"
+            user={currentUser}
+            profile={bookletPatient}
+            onClose={() => setIsProfileEditorOpen(false)}
+            onSave={handleSavePatientProfile}
+          />
         )}
       </div>
     </>

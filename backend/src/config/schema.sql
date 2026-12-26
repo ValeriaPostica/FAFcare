@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20);
+
 CREATE TABLE IF NOT EXISTS patients (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
@@ -27,6 +29,10 @@ CREATE TABLE IF NOT EXISTS patients (
 );
 
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS full_name VARCHAR(100);
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS birth_date DATE;
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS gender VARCHAR(10);
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS insurance_type VARCHAR(50);
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS blood_type VARCHAR(10);
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS allergies TEXT;
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS chronic_conditions TEXT;
@@ -44,9 +50,12 @@ CREATE TABLE IF NOT EXISTS doctors (
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     specialty_id INT REFERENCES specialties(id),
     experience_years INT DEFAULT 0,
-    price_per_consultation DECIMAL(10, 2)
+    price_per_consultation DECIMAL(10, 2),
+    office_room VARCHAR(255)
 );
 
+ALTER TABLE doctors ADD COLUMN IF NOT EXISTS price_per_consultation DECIMAL(10, 2);
+ALTER TABLE doctors ADD COLUMN IF NOT EXISTS office_room VARCHAR(255);
 ALTER TABLE doctors ADD COLUMN IF NOT EXISTS rating_average NUMERIC(3, 2) NOT NULL DEFAULT 0;
 ALTER TABLE doctors ADD COLUMN IF NOT EXISTS rating_count INT NOT NULL DEFAULT 0;
 
@@ -122,10 +131,12 @@ CREATE TABLE IF NOT EXISTS messages (
     client_message_id UUID,
     text TEXT,
     message_type VARCHAR(20) DEFAULT 'text',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP
 );
 
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS client_message_id UUID;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
 CREATE UNIQUE INDEX IF NOT EXISTS messages_idempotency_idx
     ON messages (conversation_id, sender_id, client_message_id)
     WHERE client_message_id IS NOT NULL;

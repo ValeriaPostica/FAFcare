@@ -42,8 +42,10 @@ export const createApi = (onUnauthorized) => async (path, options = {}) => {
       throw new Error('Your session has expired. Please sign in again.');
     }
     if (response.status === 403) throw new Error(`Access denied: ${serverMessage}`);
-    if (response.status === 409) throw new Error(`Conflict: ${serverMessage}`);
-    throw new Error(serverMessage);
+    const error = new Error(response.status === 409 ? `Conflict: ${serverMessage}` : serverMessage);
+    error.status = response.status;
+    error.data = body;
+    throw error;
   }
   return body;
 };

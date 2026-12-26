@@ -1,6 +1,7 @@
 import { query } from '../config/db.js';
 import { logPatientAccess } from '../helpers/accessLog.js';
 import { streamMedicalBookletPdf } from '../services/pdfService.js';
+import { checkMedicationSafety } from '../utils/medicationSafety.js';
 
 async function getBookletData(patientId) {
   const [patientResult, recordsResult, prescriptionsResult] = await Promise.all([
@@ -154,7 +155,7 @@ export async function auditLogs(req, res, next) {
 
 export async function createPrescription(req, res, next) {
   try {
-    const { patient_id, doctor_id, medication_name, dosage_instructions, duration_days } = req.body;
+    const { patient_id, doctor_id, medication_name, dosage_instructions, duration_days, confirmOverride } = req.body;
     if (!patient_id || !medication_name || !dosage_instructions) {
       return res.status(400).json({ error: 'patient_id, medication_name and dosage_instructions are required' });
     }
@@ -165,6 +166,28 @@ export async function createPrescription(req, res, next) {
       return res.status(403).json({ error: 'You can create prescriptions only for patients you have treated' });
     }
 
+    const [patientResult, activePrescriptionsResult] = await Promise.all([
+      query('SELECT allergies FROM patients WHERE id = $1', [patient_id]),
+      query(
+        "SELECT medication_name FROM prescriptions WHERE patient_id = $1 AND status = 'active'",
+        [patient_id]
+      ),
+    ]);
+    if (!patientResult.rows[0]) return res.status(404).json({ error: 'Patient not found' });
+
+    const warnings = checkMedicationSafety(
+      medication_name,
+      patientResult.rows[0].allergies,
+      activePrescriptionsResult.rows.map((prescription) => prescription.medication_name)
+    );
+    if (warnings.length && confirmOverride !== true) {
+      return res.status(409).json({
+        error: 'Medication conflict or allergy detected',
+        requiresConfirmation: true,
+        warnings,
+      });
+    }
+
     const { rows } = await query(`
       INSERT INTO prescriptions
         (patient_id, doctor_id, medication_name, dosage_instructions, duration_days)
@@ -172,7 +195,7 @@ export async function createPrescription(req, res, next) {
       RETURNING id, patient_id, doctor_id, medication_name, dosage_instructions,
                 duration_days, status, issued_at
     `, [patient_id, req.user.doctorId, medication_name, dosage_instructions, duration_days || null]);
-    res.status(201).json(rows[0]);
+    res.status(201).json({ ...rows[0], ...(warnings.length ? { warnings } : {}) });
   } catch (error) { next(error); }
 }
 

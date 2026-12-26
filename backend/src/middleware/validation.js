@@ -33,7 +33,11 @@ export const patientIdParamsSchema = z.object({ patientId: uuid }).strict();
 export const doctorIdParamsSchema = z.object({ doctorId: uuid }).strict();
 export const appointmentIdParamsSchema = z.object({ id: uuid }).strict();
 export const chatConversationParamsSchema = z.object({ id: uuid }).strict();
+export const chatMessageParamsSchema = z.object({ messageId: uuid }).strict();
 export const chatConversationSchema = z.object({ appointment_id: uuid }).strict();
+export const chatContactsQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+}).strict();
 export const chatMessageSchema = z.object({
   conversation_id: uuid,
   client_message_id: uuid,
@@ -59,10 +63,22 @@ export const reviewSchema = z.object({
 export const profileSchema = z.object({
   fullName: nonEmptyText(100),
   birthDate: z.string().date(),
+  gender: z.string().trim().max(10).optional(),
+  address: z.string().trim().max(1000).optional(),
   insuranceType: nonEmptyText(50),
   bloodType: nonEmptyText(10),
   allergies: nonEmptyText(5000),
   chronicConditions: nonEmptyText(5000),
+  phone: z.string().trim().max(20).optional(),
+  emergencyContactName: z.string().trim().max(100).optional(),
+  emergencyContactPhone: z.string().trim().max(20).optional(),
+}).strict();
+
+export const doctorProfileSchema = z.object({
+  fullName: nonEmptyText(100),
+  phone: z.string().trim().max(20).optional(),
+  specialtyId: z.number().int().positive().nullable(),
+  officeRoom: z.string().trim().max(255),
 }).strict();
 
 export const appointmentQuerySchema = z.object({
@@ -104,6 +120,7 @@ export const prescriptionSchema = z.object({
   medication_name: nonEmptyText(255),
   dosage_instructions: nonEmptyText(10000),
   duration_days: z.coerce.number().int().positive().max(3650).optional(),
+  confirmOverride: z.boolean().optional(),
 }).strict();
 
 export const validateBody = (schema, { invalidMessage = 'Invalid request body', includeDetails = true } = {}) => (req, res, next) => {
