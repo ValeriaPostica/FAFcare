@@ -131,10 +131,12 @@ CREATE TABLE IF NOT EXISTS messages (
     client_message_id UUID,
     text TEXT,
     message_type VARCHAR(20) DEFAULT 'text',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMP
 );
 
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS client_message_id UUID;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
 CREATE UNIQUE INDEX IF NOT EXISTS messages_idempotency_idx
     ON messages (conversation_id, sender_id, client_message_id)
     WHERE client_message_id IS NOT NULL;

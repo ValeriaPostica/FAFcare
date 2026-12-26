@@ -13,7 +13,7 @@ import { getJwtSecret } from './src/config/security.js';
 import { googleLogin, listAccounts, loginStep1, logout, me, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
 import { createDoctorReview, doctorReviews, doctors, schedules, specialties, updateDoctorProfile } from './src/controllers/catalogController.js';
 import { createAppointment, listAppointments, updateAppointment } from './src/controllers/appointmentController.js';
-import { createChatMessage, ensureChatSchema, getConversationMessages, getUnreadChatCounts, markConversationRead, openAppointmentConversation } from './src/controllers/chatController.js';
+import { createChatMessage, deleteChatMessage, ensureChatSchema, getChatContacts, getChatConversations, getConversationMessages, getUnreadChatCounts, markConversationRead, openAppointmentConversation } from './src/controllers/chatController.js';
 import { auditLogs, booklet, createMedicalRecord, createPrescription, downloadBookletPdf, patientProfile, records, updateMedicalRecordRecommendations } from './src/controllers/medicalController.js';
 import { authenticate, requirePatientAccess, requireRole } from './src/middleware/auth.js';
 import {
@@ -23,6 +23,8 @@ import {
   appointmentUpdateSchema,
   chatConversationParamsSchema,
   chatConversationSchema,
+  chatContactsQuerySchema,
+  chatMessageParamsSchema,
   chatMessageSchema,
   chatMessagesQuerySchema,
   doctorProfileSchema,
@@ -167,11 +169,14 @@ app.get('/api/appointments', authenticate, requireRole('patient', 'doctor', 'adm
 app.post('/api/appointments', authenticate, requireRole('patient'), validateBody(appointmentSchema), createAppointment);
 app.patch('/api/appointments/:id', authenticate, requireRole('doctor', 'patient', 'admin'), validateParams(appointmentIdParamsSchema), validateBody(appointmentUpdateSchema), updateAppointment);
 
+app.get('/api/chat/conversations', authenticate, requireRole('patient', 'doctor'), getChatConversations);
 app.post('/api/chat/conversations', authenticate, requireRole('patient', 'doctor'), validateBody(chatConversationSchema), openAppointmentConversation);
+app.get('/api/chat/contacts', authenticate, requireRole('patient', 'doctor'), validateQuery(chatContactsQuerySchema), getChatContacts);
 app.get('/api/chat/unread', authenticate, requireRole('patient', 'doctor'), getUnreadChatCounts);
 app.post('/api/chat/conversations/:id/read', authenticate, requireRole('patient', 'doctor'), validateParams(chatConversationParamsSchema), markConversationRead);
 app.get('/api/chat/messages/:id', authenticate, requireRole('patient', 'doctor'), validateParams(chatConversationParamsSchema), validateQuery(chatMessagesQuerySchema), getConversationMessages);
 app.post('/api/chat/messages', authenticate, requireRole('patient', 'doctor'), validateBody(chatMessageSchema), createChatMessage);
+app.delete('/api/chat/messages/:messageId', authenticate, requireRole('patient', 'doctor'), validateParams(chatMessageParamsSchema), deleteChatMessage);
 
 // Medical Record Routes (Restricted to authorized users)
 app.get('/api/patients/:patientId/medical-records', authenticate, validateParams(patientIdParamsSchema), requirePatientAccess, records);

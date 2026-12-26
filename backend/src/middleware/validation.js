@@ -33,7 +33,11 @@ export const patientIdParamsSchema = z.object({ patientId: uuid }).strict();
 export const doctorIdParamsSchema = z.object({ doctorId: uuid }).strict();
 export const appointmentIdParamsSchema = z.object({ id: uuid }).strict();
 export const chatConversationParamsSchema = z.object({ id: uuid }).strict();
+export const chatMessageParamsSchema = z.object({ messageId: uuid }).strict();
 export const chatConversationSchema = z.object({ appointment_id: uuid }).strict();
+export const chatContactsQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+}).strict();
 export const chatMessageSchema = z.object({
   conversation_id: uuid,
   client_message_id: uuid,

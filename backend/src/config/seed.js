@@ -74,6 +74,7 @@ async function seed() {
     await client.query('ALTER TABLE doctors ADD COLUMN IF NOT EXISTS office_room VARCHAR(255)');
     await client.query('ALTER TABLE doctors ADD COLUMN IF NOT EXISTS rating_average NUMERIC(3, 2) NOT NULL DEFAULT 0');
     await client.query('ALTER TABLE doctors ADD COLUMN IF NOT EXISTS rating_count INT NOT NULL DEFAULT 0');
+    await client.query('ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP');
     const specialties = await csvRows('specialties.csv');
     for (const row of specialties) {
       await client.query(`INSERT INTO specialties (id, name, description) VALUES ($1, $2, $3)
