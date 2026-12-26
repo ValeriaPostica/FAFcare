@@ -25,6 +25,8 @@ const publicUser = (row) => ({
   phone: row.phone || null,
   role: row.role ? (row.role.charAt(0).toUpperCase() + row.role.slice(1).toLowerCase()) : 'Patient',
   specialty: row.specialty || null,
+  specialtyId: row.specialty_id ?? null,
+  officeRoom: row.office_room || '',
 });
 
 // Helper: Generates a signed JWT Access Token
@@ -102,7 +104,8 @@ const createMfaChallenge = async (user) => {
 const getMfaUser = async (userId) => {
   const { rows } = await query(`
     SELECT u.id, u.email, u.phone, u.full_name, u.role,
-           p.id AS patient_id, d.id AS doctor_id, s.name AS specialty
+           p.id AS patient_id, d.id AS doctor_id, d.specialty_id, d.office_room,
+           s.name AS specialty
     FROM users u
     LEFT JOIN patients p ON p.user_id = u.id
     LEFT JOIN doctors d ON d.user_id = u.id
@@ -270,7 +273,8 @@ export async function loginStep1(req, res, next) {
     // Parameterized Query to prevent SQL Injection
     const { rows } = await query(`
       SELECT u.id, u.email, u.phone, u.full_name, u.role, u.password_hash,
-             p.id AS patient_id, d.id AS doctor_id, s.name AS specialty
+             p.id AS patient_id, d.id AS doctor_id, d.specialty_id, d.office_room,
+             s.name AS specialty
       FROM users u
       LEFT JOIN patients p ON p.user_id = u.id
       LEFT JOIN doctors d ON d.user_id = u.id
@@ -379,48 +383,65 @@ export async function register(req, res, next) {
 
 // PATCH /api/patients/:patientId/profile
 export async function updatePatientProfile(req, res, next) {
+  const { patientId } = req.params;
+  if (String(patientId).toLowerCase() !== String(req.user.patientId).toLowerCase()) {
+    return res.status(403).json({ error: 'Patients can update only their own profile' });
+  }
+
   const client = await pool.connect();
+  let transactionStarted = false;
   try {
-    const { patientId } = req.params;
-    const { fullName, birthDate, insuranceType, bloodType, allergies, chronicConditions } = req.body;
-
-    if (!fullName || !birthDate || !insuranceType || !bloodType || !allergies || !chronicConditions) {
-      return res.status(400).json({ error: 'All medical profile fields are required' });
-    }
-
     await client.query('BEGIN');
+    transactionStarted = true;
 
     const patientResult = await client.query(`
       UPDATE patients
-      SET full_name = $1, birth_date = $2, insurance_type = $3, blood_type = $4,
-          allergies = $5, chronic_conditions = $6
-      WHERE id = $7
-      RETURNING id, full_name, birth_date, insurance_type, blood_type, allergies, chronic_conditions
-    `, [fullName.trim(), birthDate, insuranceType, bloodType, allergies, chronicConditions, patientId]);
+      SET full_name = $1, birth_date = $2, gender = COALESCE($3, gender),
+          address = COALESCE($4, address),
+          insurance_type = $5, blood_type = $6, allergies = $7, chronic_conditions = $8,
+          emergency_contact_name = COALESCE($9, emergency_contact_name),
+          emergency_contact_phone = COALESCE($10, emergency_contact_phone)
+      WHERE id = $11 AND user_id = $12
+      RETURNING id, full_name, birth_date, gender, address, insurance_type, blood_type,
+                allergies, chronic_conditions, emergency_contact_name, emergency_contact_phone
+    `, [
+      req.body.fullName, req.body.birthDate, req.body.gender ?? null, req.body.address ?? null,
+      req.body.insuranceType, req.body.bloodType, req.body.allergies, req.body.chronicConditions,
+      req.body.emergencyContactName ?? null, req.body.emergencyContactPhone ?? null,
+      patientId, req.user.userId,
+    ]);
 
     if (!patientResult.rows[0]) {
       await client.query('ROLLBACK');
+      transactionStarted = false;
       return res.status(404).json({ error: 'Patient profile not found' });
     }
 
-    await client.query(`
-      UPDATE users 
-      SET full_name = $1 
-      WHERE id = (SELECT user_id FROM patients WHERE id = $2)
-    `, [fullName.trim(), patientId]);
+    const userResult = await client.query(`
+      UPDATE users
+      SET full_name = $1, phone = COALESCE($2, phone)
+      WHERE id = $3 AND role = 'patient'
+      RETURNING phone
+    `, [req.body.fullName, req.body.phone ?? null, req.user.userId]);
+    if (!userResult.rows[0]) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(403).json({ error: 'Patients can update only their own profile' });
+    }
 
     await client.query('COMMIT');
+    transactionStarted = false;
 
     res.json({
       message: 'Patient profile updated successfully',
-      profile: patientResult.rows[0]
+      profile: { ...patientResult.rows[0], phone: userResult.rows[0].phone },
     });
 
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (transactionStarted) await client.query('ROLLBACK');
     next(error);
-  } finally { 
-    client.release(); 
+  } finally {
+    client.release();
   }
 }
 

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { pool } from './src/config/db.js';
 import { getJwtSecret } from './src/config/security.js';
 import { googleLogin, listAccounts, loginStep1, logout, me, register, resendMfa, updatePatientProfile, verifyMfa } from './src/controllers/authController.js';
-import { createDoctorReview, doctorReviews, doctors, schedules, specialties } from './src/controllers/catalogController.js';
+import { createDoctorReview, doctorReviews, doctors, schedules, specialties, updateDoctorProfile } from './src/controllers/catalogController.js';
 import { createAppointment, listAppointments, updateAppointment } from './src/controllers/appointmentController.js';
 import { createChatMessage, ensureChatSchema, getConversationMessages, getUnreadChatCounts, markConversationRead, openAppointmentConversation } from './src/controllers/chatController.js';
 import { auditLogs, booklet, createMedicalRecord, createPrescription, downloadBookletPdf, patientProfile, records, updateMedicalRecordRecommendations } from './src/controllers/medicalController.js';
@@ -25,6 +25,7 @@ import {
   chatConversationSchema,
   chatMessageSchema,
   chatMessagesQuerySchema,
+  doctorProfileSchema,
   doctorIdParamsSchema,
   loginSchema,
   mfaSchema,
@@ -153,6 +154,7 @@ app.get('/api/specialties', specialties);
 app.get('/api/doctors', doctors);
 app.get('/api/doctors/:doctorId/schedules', validateParams(doctorIdParamsSchema), schedules);
 app.post('/api/doctors/:doctorId/reviews', authenticate, requireRole('patient'), validateParams(doctorIdParamsSchema), validateBody(reviewSchema), createDoctorReview);
+app.patch('/api/doctors/:doctorId/profile', authenticate, requireRole('doctor'), validateParams(doctorIdParamsSchema), validateBody(doctorProfileSchema), updateDoctorProfile);
 app.get('/api/doctor/reviews', authenticate, requireRole('doctor'), doctorReviews);
 
 // Protected Patient Routes (Prevents Unauthorized Access & IDOR)

@@ -59,7 +59,21 @@ async function seed() {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20)');
     await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS full_name VARCHAR(100)');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS birth_date DATE');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS gender VARCHAR(10)');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS address TEXT');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS insurance_type VARCHAR(50)');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS blood_type VARCHAR(10)');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS allergies TEXT');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS chronic_conditions TEXT');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS emergency_contact_name VARCHAR(100)');
+    await client.query('ALTER TABLE patients ADD COLUMN IF NOT EXISTS emergency_contact_phone VARCHAR(20)');
+    await client.query('ALTER TABLE doctors ADD COLUMN IF NOT EXISTS price_per_consultation DECIMAL(10, 2)');
+    await client.query('ALTER TABLE doctors ADD COLUMN IF NOT EXISTS office_room VARCHAR(255)');
+    await client.query('ALTER TABLE doctors ADD COLUMN IF NOT EXISTS rating_average NUMERIC(3, 2) NOT NULL DEFAULT 0');
+    await client.query('ALTER TABLE doctors ADD COLUMN IF NOT EXISTS rating_count INT NOT NULL DEFAULT 0');
     const specialties = await csvRows('specialties.csv');
     for (const row of specialties) {
       await client.query(`INSERT INTO specialties (id, name, description) VALUES ($1, $2, $3)

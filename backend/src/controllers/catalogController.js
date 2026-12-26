@@ -1,4 +1,4 @@
-import { query } from '../config/db.js';
+import { pool, query } from '../config/db.js';
 
 export async function specialties(req, res, next) {
   try {
@@ -12,14 +12,89 @@ export async function doctors(req, res, next) {
     const { rows } = await query(`
       SELECT d.id, u.full_name AS name, s.name AS spec, s.id AS spec_id,
              d.experience_years, d.price_per_consultation,
-             d.rating_average, d.rating_count
+             d.rating_average, d.rating_count, d.office_room
       FROM doctors d JOIN users u ON u.id = d.user_id
       LEFT JOIN specialties s ON s.id = d.specialty_id
       WHERE u.is_active = TRUE AND ($1::int IS NULL OR d.specialty_id = $1)
       ORDER BY u.full_name
     `, [req.query.specialty_id || null]);
-    res.json(rows.map((row) => ({ ...row, experience: `${row.experience_years} years`, location: 'FAFCare clinic' })));
+    res.json(rows.map((row) => ({
+      ...row,
+      experience: `${row.experience_years} years`,
+      location: row.office_room || 'FAFCare clinic',
+    })));
   } catch (error) { next(error); }
+}
+
+export async function updateDoctorProfile(req, res, next) {
+  const { doctorId } = req.params;
+  if (String(doctorId).toLowerCase() !== String(req.user.doctorId).toLowerCase()) {
+    return res.status(403).json({ error: 'Doctors can update only their own profile' });
+  }
+
+  const client = await pool.connect();
+  let transactionStarted = false;
+  try {
+    const { fullName, phone, specialtyId, officeRoom } = req.body;
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    if (specialtyId !== null) {
+      const specialtyResult = await client.query('SELECT 1 FROM specialties WHERE id = $1', [specialtyId]);
+      if (!specialtyResult.rows[0]) {
+        await client.query('ROLLBACK');
+        transactionStarted = false;
+        return res.status(400).json({ error: 'Selected specialty does not exist' });
+      }
+    }
+
+    const doctorResult = await client.query(`
+      UPDATE doctors
+      SET specialty_id = $1, office_room = $2
+      WHERE id = $3 AND user_id = $4
+      RETURNING id, specialty_id, office_room
+    `, [specialtyId, officeRoom, doctorId, req.user.userId]);
+    if (!doctorResult.rows[0]) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(403).json({ error: 'Doctors can update only their own profile' });
+    }
+
+    const userResult = await client.query(`
+      UPDATE users
+      SET full_name = $1, phone = COALESCE($2, phone)
+      WHERE id = $3 AND role = 'doctor'
+      RETURNING id, full_name, email, phone
+    `, [fullName, phone ?? null, req.user.userId]);
+    if (!userResult.rows[0]) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(403).json({ error: 'Doctors can update only their own profile' });
+    }
+
+    const { rows } = await client.query(
+      'SELECT name FROM specialties WHERE id = $1',
+      [doctorResult.rows[0].specialty_id]
+    );
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    res.json({
+      message: 'Doctor profile updated successfully',
+      profile: {
+        ...userResult.rows[0],
+        doctor_id: doctorResult.rows[0].id,
+        specialty: rows[0]?.name || null,
+        specialtyId: doctorResult.rows[0].specialty_id,
+        officeRoom: doctorResult.rows[0].office_room || '',
+      },
+    });
+  } catch (error) {
+    if (transactionStarted) await client.query('ROLLBACK');
+    next(error);
+  } finally {
+    client.release();
+  }
 }
 
 export async function schedules(req, res, next) {

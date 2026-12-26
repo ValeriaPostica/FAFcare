@@ -9,7 +9,7 @@ const appointmentSelect = `
              AND mr.created_at >= a.scheduled_at
          ) THEN 'completed' ELSE a.status END AS status,
          a.scheduled_at, a.price, pu.full_name AS patient_name,
-         du.full_name AS doctor, s.name AS spec,
+         du.full_name AS doctor, d.office_room, s.name AS spec,
          dr.id AS review_id, dr.rating AS review_rating, dr.comment AS review_comment
   FROM appointments a
   JOIN patients p ON p.id = a.patient_id
